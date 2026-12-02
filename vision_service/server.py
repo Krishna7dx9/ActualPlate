@@ -1,7 +1,7 @@
 """
 Runtime entrypoint for the ActualPlate vision inference service.
 
-Starts uvicorn serving vision_service.inference.api:app, optionally
+Starts uvicorn serving vision_service.api:app, optionally
 exposing it via a Cloudflare quick tunnel.
 
 Two deployment modes:
@@ -131,7 +131,7 @@ def _start_uvicorn_thread() -> threading.Thread:
 
     def run() -> None:
         uvicorn.run(
-            "vision_service.inference.api:app",
+            "vision_service.api:app",
             host=HOST,
             port=PORT,
             log_level="info",

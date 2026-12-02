@@ -5,7 +5,7 @@ from backend.app.main import app
 client = TestClient(app)
 
 @patch("requests.post")
-@patch("backend.app.services.pipeline.detect_food")
+@patch("backend.app.modules.food_analysis.service.detect_food")
 def test_single_food(mock_detect_food, mock_requests_post):
     mock_detect_food.return_value = [
         {"search_query": "pizza", "density_g_cm3": 1.0, "estimated_thickness_cm": 2.0, "estimated_diameter_cm": 10.0}

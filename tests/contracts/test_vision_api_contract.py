@@ -8,14 +8,14 @@ import numpy as np
 # Set the token before importing the app to pass startup validation
 os.environ["VISION_API_TOKEN"] = "test-token"
 
-from vision_service.inference.api import app
+from vision_service.api import app
 
 client = TestClient(app)
 
-@patch("vision_service.inference.api.detect_and_measure")
+@patch("vision_service.api.detect_and_measure")
 def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     """
-    CONTRACT TEST: Simulates the exact payload sent by grounding_dino_detector.py
+    CONTRACT TEST: Simulates the exact payload sent by VisionServiceClient
     and verifies the Vision API accepts it without a 422 Unprocessable Entity error.
     """
     # 1. Setup realistic Mock
@@ -53,7 +53,7 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     assert response.status_code == 200
     assert response.json()["request_id"] is not None
 
-@patch("vision_service.inference.api.detect_and_measure")
+@patch("vision_service.api.detect_and_measure")
 def test_vision_api_rejects_invalid_scale_map_json(mock_detect_and_measure):
     """
     CONTRACT TEST: Ensures the API gracefully handles malformed JSON strings

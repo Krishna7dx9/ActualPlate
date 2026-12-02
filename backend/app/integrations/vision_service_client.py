@@ -2,11 +2,14 @@ import os
 import json
 import requests
 
-from vision_service.config import VISION_INFERENCE_ENDPOINT
-from vision_service.detection.detector import BaseDetector
+from dotenv import load_dotenv
+
+load_dotenv()
+
+VISION_INFERENCE_ENDPOINT = os.getenv("VISION_INFERENCE_ENDPOINT", "")
 
 
-class GroundingDINODetector(BaseDetector):
+class VisionServiceClient:
 
     def __init__(self):
         self.endpoint = f"{VISION_INFERENCE_ENDPOINT}/detect"
@@ -17,7 +20,7 @@ class GroundingDINODetector(BaseDetector):
                 "VISION_API_TOKEN must be set for the backend to call the vision worker."
             )
 
-        print(f"GroundingDINO endpoint: {self.endpoint}")
+        print(f"Vision Service endpoint: {self.endpoint}")
 
     def detect(
         self,

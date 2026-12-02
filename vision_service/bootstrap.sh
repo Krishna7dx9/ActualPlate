@@ -35,7 +35,7 @@ echo
 # ------------------------------------------------------------
 
 echo "[1/2] Installing inference service dependencies."
-pip install -r "$REPO_DIR/vision_service/inference/requirements.txt"
+pip install -r "$REPO_DIR/vision_service/requirements.txt"
 echo "[1/2] Inference service dependencies installed."
 echo
 
@@ -51,7 +51,7 @@ export TUNNEL
 python -c "
 import os, sys, time
 sys.path.insert(0, os.environ['REPO_DIR'])
-from vision_service.inference.server import launch
+from vision_service.server import launch
 
 tunnel = os.environ.get('TUNNEL', 'false').lower() == 'true'
 public_url = launch(tunnel=tunnel)

@@ -17,12 +17,12 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 
 # Copy requirements first (this caches the pip install layer to save build time)
-COPY vision_service/inference/requirements.txt /app/vision_service/inference/requirements.txt
+COPY vision_service/requirements.txt /app/vision_service/requirements.txt
 COPY backend/requirements.txt /app/backend/requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r vision_service/inference/requirements.txt && \
+    pip install --no-cache-dir -r vision_service/requirements.txt && \
     if [ -f backend/requirements.txt ]; then pip install --no-cache-dir -r backend/requirements.txt; fi
 
 # Copy the rest of the application

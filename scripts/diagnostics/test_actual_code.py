@@ -2,7 +2,7 @@ import os, sys, json
 from pathlib import Path
 
 sys.path.append(os.getcwd())
-from vision_service.recognition.food_recognition import detect_food
+from backend.app.integrations.food_recognition import detect_food
 
 ROOT = Path.home() / 'Downloads' / 'simple_food_45' / 'ordered_dataset'
 images = list(ROOT.rglob('*.jpg'))[:5]

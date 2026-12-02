@@ -49,7 +49,7 @@ import numpy as np
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
-from vision_service.inference.inference import detect_and_measure
+from vision_service.inference.pipeline import detect_and_measure
 from vision_service.inference.models import models_loaded
 from vision_service.inference.volume import estimate_volume_cm3
 
