@@ -9,7 +9,7 @@ from fastapi import UploadFile
 from backend.app.modules.nutrition.providers.fatsecret_client import search_food
 from backend.app.modules.nutrition.formatter import format_nutrition_response
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
-from vision_service.recognition.food_recognition import detect_food
+from backend.app.integrations.food_recognition import detect_food
 from vision_service.detection.grounding_dino_detector import GroundingDINODetector
 
 detector = GroundingDINODetector()

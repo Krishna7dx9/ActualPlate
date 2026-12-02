@@ -1,5 +1,5 @@
 from unittest.mock import patch
-from vision_service.recognition.food_recognition import detect_food
+from backend.app.integrations.food_recognition import detect_food
 
 class _FakeResponse:
     def __init__(self, content):
@@ -10,7 +10,7 @@ def test_detect_food_uses_supported_model_slug():
     fake_json = '[{"search_query": "pizza", "density_g_cm3": 1.0, "estimated_thickness_cm": 2.0, "estimated_diameter_cm": 10.0}]'
     
     with patch(
-        "vision_service.recognition.food_recognition.client.chat.completions.create",
+        "backend.app.integrations.food_recognition.client.chat.completions.create",
         return_value=_FakeResponse(fake_json),
     ) as mock_create:
         result = detect_food(b"fake-image-bytes")
