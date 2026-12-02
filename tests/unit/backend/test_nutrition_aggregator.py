@@ -1,4 +1,4 @@
-from backend.app.nutrition.nutrition_aggregator import aggregate_nutrition
+from backend.app.modules.nutrition.aggregator import aggregate_nutrition
 
 def test_aggregate_multiple_foods():
     # GIVEN: Two foods with known nutritional values

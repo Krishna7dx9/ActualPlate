@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from backend.app.api.routes.nutrition import router as nutrition_router
+from backend.app.modules.nutrition.router import router as nutrition_router
 from backend.app.api.routes.upload import router as upload_router
 
 app = FastAPI()

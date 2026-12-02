@@ -1,4 +1,4 @@
-from backend.app.nutrition.nutrition_formatter import format_nutrition_response
+from backend.app.modules.nutrition.formatter import format_nutrition_response
 
 def test_format_nutrition_perfect_scale():
     # GIVEN: A reference serving of 100g, but the actual mass is 200g (scale = 2.0)
