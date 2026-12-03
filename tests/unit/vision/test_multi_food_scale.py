@@ -9,8 +9,8 @@ import os
 # We must set the token before importing the app
 os.environ["VISION_API_TOKEN"] = "test-token"
 
-from vision_service.inference.api import app
-from vision_service.inference.inference import InferenceResult, FoodDetection
+from vision_service.api import app
+from vision_service.inference.pipeline import InferenceResult, FoodDetection
 
 client = TestClient(app)
 
@@ -46,7 +46,7 @@ def mock_inference_result():
         masks=[mask1, mask2]
     )
 
-@patch("vision_service.inference.api.detect_and_measure")
+@patch("vision_service.api.detect_and_measure")
 def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_result):
     """Test that the API correctly parses scale_map and applies correct dimensions."""
     mock_detect_and_measure.return_value = mock_inference_result

@@ -1,7 +1,7 @@
 from unittest.mock import patch, MagicMock
-from backend.app.nutrition.providers.fatsecret_client import get_access_token, search_food
+from backend.app.modules.nutrition.providers.fatsecret_client import get_access_token, search_food
 
-@patch("backend.app.nutrition.providers.fatsecret_client.requests.post")
+@patch("backend.app.modules.nutrition.providers.fatsecret_client.requests.post")
 def test_get_access_token(mock_post):
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -11,8 +11,8 @@ def test_get_access_token(mock_post):
     token = get_access_token()
     assert token == "fake_token_12345"
 
-@patch("backend.app.nutrition.providers.fatsecret_client.get_access_token")
-@patch("backend.app.nutrition.providers.fatsecret_client.requests.get")
+@patch("backend.app.modules.nutrition.providers.fatsecret_client.get_access_token")
+@patch("backend.app.modules.nutrition.providers.fatsecret_client.requests.get")
 def test_search_food(mock_get, mock_get_token):
     # 1. Mock the token function to avoid the global cache bug
     mock_get_token.return_value = "fake_token"

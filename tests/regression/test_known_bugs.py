@@ -6,7 +6,7 @@ from backend.app.main import app
 client = TestClient(app)
 
 @patch("requests.post")
-@patch("backend.app.services.pipeline.detect_food")
+@patch("backend.app.modules.food_analysis.service.detect_food")
 def test_regression_multi_food_scale_mapping(mock_detect_food, mock_requests_post):
     """
     REGRESSION TEST: Ensures that multiple foods receive their own distinct scale 
