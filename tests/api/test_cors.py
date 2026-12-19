@@ -38,7 +38,13 @@ def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
     "configured_origin",
     [
         "*",
+        "https://*",
         "https://frontend.example/app",
+        "https://frontend.example?",
+        "https://frontend.example#",
+        "https://frontend.example:",
+        "https://bad_host.example",
+        "https://frontend.example\\evil",
         "ftp://frontend.example",
         "https://user:password@frontend.example",
         "https://frontend.example:invalid",
@@ -49,6 +55,22 @@ def test_cors_origins_reject_invalid_values(monkeypatch, configured_origin):
 
     with pytest.raises(ValueError):
         get_cors_allowed_origins()
+
+
+def test_create_app_uses_environment_configuration(monkeypatch):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", ALLOWED_ORIGIN)
+    client = TestClient(create_app())
+
+    response = client.options(
+        "/upload-image",
+        headers={
+            "Origin": ALLOWED_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
 
 def test_cors_preflight_allows_configured_origin():
@@ -81,6 +103,35 @@ def test_cors_preflight_rejects_unconfigured_origin():
 
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_preflight_rejects_unsupported_method():
+    client = TestClient(create_app(cors_origins=[ALLOWED_ORIGIN]))
+
+    response = client.options(
+        "/upload-image",
+        headers={
+            "Origin": ALLOWED_ORIGIN,
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_cors_preflight_rejects_unapproved_header():
+    client = TestClient(create_app(cors_origins=[ALLOWED_ORIGIN]))
+
+    response = client.options(
+        "/upload-image",
+        headers={
+            "Origin": ALLOWED_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-unapproved-header",
+        },
+    )
+
+    assert response.status_code == 400
 
 
 def test_cors_preflight_rejects_all_origins_when_not_configured(monkeypatch):

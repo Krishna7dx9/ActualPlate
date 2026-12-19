@@ -1,13 +1,15 @@
-from unittest.mock import patch
 import base64
 import json
+from unittest.mock import patch
 
 import numpy as np
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
 
-client = TestClient(create_app(cors_origins=["http://localhost:3000"]))
+
+TEST_ALLOWED_ORIGIN = "https://frontend.example"
+client = TestClient(create_app(cors_origins=[TEST_ALLOWED_ORIGIN]))
 
 
 def parse_sse_events(response_text):
@@ -49,12 +51,12 @@ def test_stream_upload_emits_expected_events_and_strips_masks():
         response = client.post(
             "/upload-image-stream",
             files={"file": ("pizza.jpg", b"fake-image", "image/jpeg")},
-            headers={"Origin": "http://localhost:3000"},
+            headers={"Origin": TEST_ALLOWED_ORIGIN},
         )
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-origin"] == TEST_ALLOWED_ORIGIN
 
     events = parse_sse_events(response.text)
 

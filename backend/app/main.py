@@ -28,8 +28,8 @@ def create_app(cors_origins: list[str] | None = None):
         app=fastapi_app,
         allow_origins=cors_origins if cors_origins is not None else get_cors_allowed_origins(),
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
     )
 
 
