@@ -31,7 +31,7 @@ def build_scale_map(detected_foods: list) -> dict:
 
 
 def detect_geometry(
-    image_path: str,
+    image_bytes: bytes,
     detected_foods: list,
     media_type: str,
 ) -> dict:
@@ -39,7 +39,7 @@ def detect_geometry(
     scale_map = build_scale_map(detected_foods)
 
     return vision_service_client.detect(
-        image_path=image_path,
+        image_bytes=image_bytes,
         labels=[item["search_query"] for item in detected_foods],
         media_type=media_type,
         scale_map=scale_map,
