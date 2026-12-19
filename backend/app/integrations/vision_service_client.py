@@ -3,12 +3,8 @@ import logging
 import os
 
 import requests
-from dotenv import load_dotenv
-
 from backend.app.config import get_vision_service_timeouts
 
-
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 
