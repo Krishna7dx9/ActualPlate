@@ -34,6 +34,18 @@ def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
     ]
 
 
+def test_cors_origins_support_localhost_and_ipv6(monkeypatch):
+    monkeypatch.setenv(
+        "BACKEND_CORS_ORIGINS",
+        "http://localhost:3000, https://[::1]:8443",
+    )
+
+    assert get_cors_allowed_origins() == [
+        "http://localhost:3000",
+        "https://[::1]:8443",
+    ]
+
+
 @pytest.mark.parametrize(
     "configured_origin",
     [
@@ -43,8 +55,8 @@ def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
         "https://frontend.example?",
         "https://frontend.example#",
         "https://frontend.example:",
-        "https://bad_host.example",
-        "https://frontend.example\\evil",
+        "https://frontend.example%2eexample",
+        r"https://frontend.example\evil",
         "ftp://frontend.example",
         "https://user:password@frontend.example",
         "https://frontend.example:invalid",

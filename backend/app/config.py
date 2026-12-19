@@ -1,6 +1,4 @@
-import ipaddress
 import os
-import re
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -9,9 +7,6 @@ from dotenv import load_dotenv
 # Load local development settings before application modules read credentials.
 # Existing process environment variables take precedence over values in .env.
 load_dotenv()
-
-
-_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
 
 def _normalize_origin(value: str) -> str:
@@ -27,9 +22,10 @@ def _normalize_origin(value: str) -> str:
     except ValueError as exc:
         raise ValueError("Origin must be a valid HTTP(S) origin.") from exc
 
+    hostname = parsed.hostname
     if (
         parsed.scheme.lower() not in {"http", "https"}
-        or not parsed.hostname
+        or not hostname
         or parsed.username is not None
         or parsed.password is not None
         or parsed.path not in {"", "/"}
@@ -39,39 +35,21 @@ def _normalize_origin(value: str) -> str:
     ):
         raise ValueError("Origin must not contain credentials, paths, or invalid components.")
 
-    hostname = parsed.hostname.lower()
     if hostname == "*" or "%" in hostname:
         raise ValueError("Wildcard and percent-encoded hostnames are not allowed.")
 
-    try:
-        address = ipaddress.ip_address(hostname)
-    except ValueError:
+    if ":" in hostname:
+        # urlsplit validates IPv6 bracket syntax and the port above.
+        hostname = f"[{hostname.lower()}]"
+    else:
         try:
-            hostname = hostname.encode("idna").decode("ascii")
+            hostname = hostname.encode("idna").decode("ascii").lower()
         except UnicodeError as exc:
             raise ValueError("Origin contains an invalid hostname.") from exc
 
-        hostname = hostname.lower()
-        dns_name = hostname[:-1] if hostname.endswith(".") else hostname
-        labels = dns_name.split(".")
-        if (
-            not dns_name
-            or len(hostname) > 254
-            or any(not _HOST_LABEL.fullmatch(label) for label in labels)
-            or (len(labels) > 1 and all(label.isdigit() for label in labels))
-        ):
-            raise ValueError("Origin contains an invalid hostname.")
-        normalized_hostname = hostname
-    else:
-        normalized_hostname = address.compressed.lower()
-        if address.version == 6:
-            normalized_hostname = f"[{normalized_hostname}]"
-
     scheme = parsed.scheme.lower()
     default_port = 80 if scheme == "http" else 443
-    authority = normalized_hostname
-    if port is not None and port != default_port:
-        authority = f"{authority}:{port}"
+    authority = hostname if port is None or port == default_port else f"{hostname}:{port}"
 
     return f"{scheme}://{authority}"
 

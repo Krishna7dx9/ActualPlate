@@ -23,10 +23,14 @@ def create_app(cors_origins: list[str] | None = None):
             content={"detail": "Internal Server Error", "error": str(exc)},
         )
 
+    allowed_origins = (
+        cors_origins if cors_origins is not None else get_cors_allowed_origins()
+    )
+
     # Wrap the complete application so CORS also applies to server-error responses.
     return CORSMiddleware(
         app=fastapi_app,
-        allow_origins=cors_origins if cors_origins is not None else get_cors_allowed_origins(),
+        allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
