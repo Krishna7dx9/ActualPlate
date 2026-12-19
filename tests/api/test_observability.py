@@ -136,24 +136,42 @@ def test_json_formatter_emits_structured_request_fields():
     assert payload["duration_ms"] == 12.5
 
 
-def test_unhandled_exception_returns_safe_error_response():
-    client = TestClient(
-        create_app(cors_origins=[ALLOWED_ORIGIN]),
-        raise_server_exceptions=False,
+def test_unhandled_exception_returns_safe_error_response_and_logs_failure():
+    capture_handler = RecordCaptureHandler()
+    middleware_logger = logging.getLogger(
+        "backend.app.observability.middleware"
     )
+    middleware_logger.addHandler(capture_handler)
 
-    with patch(
-        "backend.app.modules.food_analysis.service.process_image",
-        side_effect=RuntimeError("internal database connection details"),
-    ):
-        response = client.post(
-            "/upload-image",
-            files={"file": ("image.jpg", b"image-bytes", "image/jpeg")},
-            headers={"Origin": ALLOWED_ORIGIN},
+    try:
+        client = TestClient(
+            create_app(cors_origins=[ALLOWED_ORIGIN]),
+            raise_server_exceptions=False,
         )
+
+        with patch(
+            "backend.app.modules.food_analysis.service.process_image",
+            side_effect=RuntimeError("internal database connection details"),
+        ):
+            response = client.post(
+                "/upload-image",
+                files={"file": ("image.jpg", b"image-bytes", "image/jpeg")},
+                headers={"Origin": ALLOWED_ORIGIN},
+            )
+    finally:
+        middleware_logger.removeHandler(capture_handler)
+
+    failure_logs = [
+        record
+        for record in capture_handler.records
+        if getattr(record, "event", None) == "http_request_failed"
+    ]
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal Server Error"}
     assert "internal database connection details" not in response.text
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
     assert response.headers["x-request-id"]
+    assert len(failure_logs) == 1
+    assert failure_logs[0].request_id == response.headers["x-request-id"]
+    assert failure_logs[0].status_code == 500

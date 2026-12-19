@@ -62,8 +62,13 @@ class RequestObservabilityMiddleware:
 
             await send(message)
 
+        request_failed = False
+
         try:
             await self.app(scope, receive, send_with_request_id)
+        except Exception:
+            request_failed = True
+            raise
         finally:
             duration_ms = round(
                 (time.perf_counter() - started_at) * 1000,
@@ -71,10 +76,11 @@ class RequestObservabilityMiddleware:
             )
 
             try:
-                logger.info(
-                    "HTTP request completed",
+                log_method = logger.warning if request_failed else logger.info
+                log_method(
+                    "HTTP request failed" if request_failed else "HTTP request completed",
                     extra={
-                        "event": "http_request_completed",
+                        "event": "http_request_failed" if request_failed else "http_request_completed",
                         "method": scope.get("method", "UNKNOWN"),
                         "path": scope.get("path", ""),
                         "status_code": status_code,

@@ -252,3 +252,32 @@ def test_process_image_uses_shared_analysis_operations():
     assert result["total_detected"] == 1
     assert len(observed_paths) == 1
     assert not Path(observed_paths[0]).exists()
+
+
+
+def test_build_nutrition_results_logs_provider_exceptions():
+    detected_foods = [
+        {"search_query": "pizza", "density_g_cm3": 0.9},
+    ]
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 100.0},
+    ]
+
+    with (
+        patch.object(
+            service,
+            "search_food",
+            side_effect=RuntimeError("provider connection failed"),
+        ),
+        patch.object(service.logger, "exception") as mock_log_exception,
+    ):
+        result = service.build_nutrition_results(
+            detected_foods,
+            foods_data,
+        )
+
+    assert result == []
+    mock_log_exception.assert_called_once_with(
+        "Nutrition provider lookup failed",
+        extra={"event": "nutrition_provider_lookup_failed"},
+    )

@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from backend.app.modules.food_analysis.providers.food_recognition import detect_
 from backend.app.integrations.vision_service_client import VisionServiceClient
 
 
+logger = logging.getLogger(__name__)
 vision_service_client = VisionServiceClient()
 
 
@@ -98,7 +100,10 @@ def build_nutrition_results(
                     )
 
             except Exception:
-                pass  # Preserve existing behavior during this structural refactor.
+                logger.exception(
+                    "Nutrition provider lookup failed",
+                    extra={"event": "nutrition_provider_lookup_failed"},
+                )
 
     return nutrition_results
 
