@@ -38,16 +38,18 @@ from __future__ import annotations
 
 import base64
 import io
-import os
-import shutil
-import tempfile
-import uuid
 import json
+import logging
+import os
+import threading
+import uuid
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
+from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from vision_service.inference.pipeline import detect_and_measure
 from vision_service.inference.models import models_loaded
@@ -60,6 +62,13 @@ if not VISION_API_TOKEN:
 
 # Maximum side length for arrays returned when include_arrays=true.
 MAX_ARRAY_SIDE = 512
+_SUPPORTED_MEDIA_TYPES = {
+    "JPEG": "image/jpeg",
+    "PNG": "image/png",
+    "WEBP": "image/webp",
+}
+_INFERENCE_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="ActualPlate Vision API",
@@ -72,6 +81,21 @@ def _check_auth(x_api_token: str | None) -> None:
         return
     if x_api_token != VISION_API_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid API token.")
+
+
+
+def _run_inference_serially(
+    image_bytes: bytes,
+    labels: list[str],
+    focal_px_override: float | None,
+):
+    """Serialize GPU access while executing outside the ASGI event loop."""
+    with _INFERENCE_LOCK:
+        return detect_and_measure(
+            image_bytes=image_bytes,
+            labels=labels,
+            focal_px_override=focal_px_override,
+        )
 
 
 def _encode_npz(array: np.ndarray) -> str:
@@ -126,13 +150,40 @@ async def detect(
 
     request_id = str(uuid.uuid4())
 
-    if not file.content_type or not file.content_type.startswith("image/"):
+    declared_media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if declared_media_type not in _SUPPORTED_MEDIA_TYPES.values():
         raise HTTPException(
-            status_code=400,
-            detail=f"Invalid content type: {file.content_type}",
+            status_code=415,
+            detail="Unsupported image media type.",
         )
 
-    food_labels = [l.strip() for l in labels.split(",") if l.strip()]
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+            actual_media_type = _SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
+            if actual_media_type != declared_media_type:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Image content does not match the declared media type.",
+                )
+            if getattr(uploaded_image, "n_frames", 1) != 1:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Animated images are not supported.",
+                )
+            uploaded_image.verify()
+    except HTTPException:
+        raise
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is not a valid image.",
+        ) from exc
+
+    food_labels = [label.strip() for label in labels.split(",") if label.strip()]
     if not food_labels:
         raise HTTPException(status_code=400, detail="No labels provided.")
 
@@ -141,23 +192,18 @@ async def detect(
     if scale_map:
         try:
             parsed_scale_map = json.loads(scale_map)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Invalid scale_map JSON format.")
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Invalid scale_map JSON format.") from exc
 
-    image_path: str | None = None
+        if not isinstance(parsed_scale_map, dict):
+            raise HTTPException(status_code=400, detail="scale_map must be a JSON object.")
 
     try:
-        with tempfile.NamedTemporaryFile(
-            delete=False,
-            suffix=".jpg",
-        ) as tmp:
-            shutil.copyfileobj(file.file, tmp)
-            image_path = tmp.name
-
-        result = detect_and_measure(
-            image_path=image_path,
-            labels=food_labels,
-            focal_px_override=focal_px,
+        result = await run_in_threadpool(
+            _run_inference_serially,
+            image_bytes,
+            food_labels,
+            focal_px,
         )
 
         foods = []
@@ -301,6 +347,15 @@ async def detect(
 
         return JSONResponse(content=response)
 
-    finally:
-        if image_path and os.path.exists(image_path):
-            os.remove(image_path)
+    except Exception as exc:
+        logger.exception(
+            "Vision inference request failed",
+            extra={
+                "event": "vision_inference_failed",
+                "request_id": request_id,
+            },
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Vision inference could not be completed.",
+        ) from exc
