@@ -8,7 +8,7 @@ from fastapi import UploadFile
 from backend.app.modules.nutrition.providers.fatsecret_client import search_food
 from backend.app.modules.nutrition.formatter import format_nutrition_response
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
-from backend.app.integrations.food_recognition import detect_food
+from backend.app.modules.food_analysis.providers.food_recognition import detect_food
 from backend.app.integrations.vision_service_client import VisionServiceClient
 
 
