@@ -99,3 +99,30 @@ def test_vision_api_rejects_invalid_token():
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid API token."
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "media_type", "expected_status"),
+    [
+        ("broken.jpg", b"not-an-image", "image/jpeg", 400),
+        ("empty.jpg", b"", "image/jpeg", 400),
+        ("wrong-type.png", make_valid_jpeg(), "image/png", 415),
+        ("document.pdf", b"%PDF-1.7", "application/pdf", 415),
+    ],
+)
+def test_vision_api_rejects_invalid_image_payloads(
+    filename,
+    content,
+    media_type,
+    expected_status,
+):
+    with patch("vision_service.api.detect_and_measure") as mock_detect_and_measure:
+        response = client.post(
+            "/detect",
+            files={"file": (filename, content, media_type)},
+            data={"labels": "burger"},
+            headers={"x-api-token": "test-token"},
+        )
+
+    assert response.status_code == expected_status
+    mock_detect_and_measure.assert_not_called()
