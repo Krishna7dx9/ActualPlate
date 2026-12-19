@@ -17,10 +17,10 @@ No HTTP, no FastAPI, no request handling. That is api.py's job.
 
 from __future__ import annotations
 
-import os
 import base64
-from io import BytesIO
+import os
 from dataclasses import dataclass, field
+from io import BytesIO
 
 import cv2
 import numpy as np
