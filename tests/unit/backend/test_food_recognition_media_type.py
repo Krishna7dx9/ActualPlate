@@ -46,6 +46,12 @@ def test_validate_items_preserves_food_without_fabricated_scale_estimates():
             "estimated_diameter_cm": True,
             "estimated_thickness_cm": 3.0,
         },
+        {
+            "search_query": "invalid-density",
+            "density_g_cm3": 10 ** 1000,
+            "estimated_diameter_cm": 10.0,
+            "estimated_thickness_cm": 2.0,
+        },
     ]
 
     result = _validate_items(items)
