@@ -26,7 +26,6 @@ def get_max_image_upload_bytes() -> int:
     return max_upload_mb * 1024 * 1024
 
 
-
 def get_vision_service_timeouts() -> tuple[float, float]:
     """Return positive connection and response timeouts for Vision Service."""
     timeout_settings = (
