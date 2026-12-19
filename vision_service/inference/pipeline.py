@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import base64
+from io import BytesIO
 from dataclasses import dataclass, field
 
 import cv2
@@ -168,7 +169,7 @@ def _visualize_depth(depth_map) -> None:
 
 
 def detect_and_measure(
-    image_path: str,
+    image_bytes: bytes,
     labels: list[str],
     focal_px_override: float | None = None,
 ) -> InferenceResult:
@@ -182,7 +183,9 @@ def detect_and_measure(
     sam2_predictor = get_sam2_predictor()
     moge_model = get_moge()
 
-    image = Image.open(image_path).convert("RGB")
+    with Image.open(BytesIO(image_bytes)) as uploaded_image:
+        image = uploaded_image.convert("RGB")
+
     image_np = np.asarray(image).copy()
 
     # --- Grounding DINO: image + text -> boxes + labels + scores.
