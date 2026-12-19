@@ -41,6 +41,15 @@ def _strip_json_fences(text: str) -> str:
     return re.sub(r"\s*\`\`\`$", "", cleaned)
 
 
+def _is_positive_finite_number(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
 def _validate_items(items: object) -> list[dict]:
     if not isinstance(items, list):
         return []
@@ -53,20 +62,16 @@ def _validate_items(items: object) -> list[dict]:
 
         query = item.get("search_query")
         density = item.get("density_g_cm3")
+        diameter = item.get("estimated_diameter_cm")
+        thickness = item.get("estimated_thickness_cm")
 
         if not isinstance(query, str) or not query.strip():
             continue
 
-        if not isinstance(density, (int, float)) or not math.isfinite(density) or density <= 0:
-            continue
-
-        diameter = item.get("estimated_diameter_cm", 10.0)
-        thickness = item.get("estimated_thickness_cm", 3.0)
-
-        if not isinstance(diameter, (int, float)) or not math.isfinite(diameter) or diameter <= 0:
-            continue
-
-        if not isinstance(thickness, (int, float)) or not math.isfinite(thickness) or thickness <= 0:
+        if not all(
+            _is_positive_finite_number(value)
+            for value in (density, diameter, thickness)
+        ):
             continue
 
         valid_items.append(
