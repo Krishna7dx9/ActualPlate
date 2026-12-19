@@ -42,12 +42,15 @@ def _strip_json_fences(text: str) -> str:
 
 
 def _is_positive_finite_number(value: object) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value > 0
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+
+    try:
+        numeric_value = float(value)
+    except (OverflowError, ValueError):
+        return False
+
+    return math.isfinite(numeric_value) and numeric_value > 0
 
 
 def _validate_items(items: object) -> list[dict]:
