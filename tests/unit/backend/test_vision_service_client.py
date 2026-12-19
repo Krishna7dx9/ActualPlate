@@ -151,3 +151,65 @@ def test_detect_rejects_response_missing_foods_collection(monkeypatch):
     ):
         with pytest.raises(VisionServiceError, match="invalid response"):
             client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def _valid_food_record(**overrides):
+    import base64
+
+    record = {
+        "label": "pizza",
+        "volume_cm3": 12.5,
+        "volume_status": "valid",
+        "mask_b64": base64.b64encode(b"png-mask").decode("ascii"),
+    }
+    record.update(overrides)
+    return record
+
+
+@pytest.mark.parametrize(
+    "food_record",
+    [
+        _valid_food_record(volume_cm3=0.0),
+        _valid_food_record(volume_cm3=-1.0),
+        _valid_food_record(volume_cm3=float("nan")),
+        _valid_food_record(volume_cm3=float("inf")),
+        _valid_food_record(volume_cm3=True),
+        _valid_food_record(mask_b64=None),
+        _valid_food_record(mask_b64="not base64!"),
+        _valid_food_record(label=" "),
+        _valid_food_record(volume_status="unknown"),
+    ],
+)
+def test_detect_rejects_invalid_food_records_from_worker(monkeypatch, food_record):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {"foods": [food_record]}
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def test_detect_accepts_unavailable_volume_with_null_value(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {
+        "foods": [
+            _valid_food_record(
+                volume_cm3=None,
+                volume_status="unreliable",
+            )
+        ]
+    }
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        result = client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert result["foods"][0]["volume_cm3"] is None
+    assert result["foods"][0]["volume_status"] == "unreliable"

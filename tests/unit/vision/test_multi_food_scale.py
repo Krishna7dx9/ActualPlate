@@ -31,14 +31,16 @@ def mock_inference_result():
         score=0.95,
         mask_pixels=250000, # 500x500 area
         depth_m={"min": 1.0, "max": 1.5},
-        bbox=[10.0, 10.0, 110.0, 110.0] # 100x100 box
+        bbox=[10.0, 10.0, 110.0, 110.0], # 100x100 box
+        mask_b64="Ym9ndXM=",
     )
     food2 = FoodDetection(
         label="fries",
         score=0.90,
         mask_pixels=250000, 
         depth_m={"min": 1.2, "max": 1.3},
-        bbox=[200.0, 200.0, 300.0, 300.0] # 100x100 box
+        bbox=[200.0, 200.0, 300.0, 300.0], # 100x100 box
+        mask_b64="Ym9ndXM=",
     )
     
     # FIX: Make the masks 500x500 to match the depth map
@@ -51,7 +53,7 @@ def mock_inference_result():
         image_height=500,
         focal_length_px=800.0,
         depth_unit="meters",
-        depth_map=np.ones((500, 500), dtype=np.float32), 
+        depth_map=np.tile(np.linspace(1.0, 2.0, 500, dtype=np.float32), (500, 1)), 
         masks=[mask1, mask2]
     )
 
@@ -108,3 +110,77 @@ def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_
     # CRUCIAL: Ensure they didn't get the same scale applied
     assert burger["scale_factor_applied"] != fries["scale_factor_applied"]
     print("\n✅ TEST PASSED: Burger and Fries received different scale factors.")
+
+@pytest.mark.parametrize(
+    "scale_map",
+    [
+        {"burger": {"thickness": 0, "diameter": 10.0}},
+        {"burger": {"thickness": -1.0, "diameter": 10.0}},
+        {"burger": {"thickness": float("nan"), "diameter": 10.0}},
+        {"burger": {"thickness": 2.0, "diameter": float("inf")}},
+        {"burger": {"thickness": True, "diameter": 10.0}},
+        {"burger": {"thickness": 2.0, "diameter": -10.0}},
+        {"burger": "not-an-object"},
+        {" ": {"thickness": 2.0, "diameter": 10.0}},
+    ],
+)
+def test_api_rejects_invalid_scale_map_values(scale_map):
+    response = client.post(
+        "/detect",
+        files={"file": ("test.jpg", make_valid_jpeg(), "image/jpeg")},
+        data={"labels": "burger", "scale_map": json.dumps(scale_map)},
+        headers={"x-api-token": "test-token"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_api_marks_zero_volume_unreliable_instead_of_valid(mock_inference_result):
+    from vision_service.api import _build_detection_response
+
+    # A constant depth map produces zero normalized height and therefore zero volume.
+    mock_inference_result.depth_map[:] = 1.0
+    scale_map = {"burger": {"thickness": 5.0, "diameter": 10.0}}
+
+    response = _build_detection_response(
+        mock_inference_result,
+        scale_map,
+        False,
+        "test-request",
+    )
+    food = json.loads(response.body)["foods"][0]
+
+    assert food["volume_cm3"] is None
+    assert food["volume_status"] == "unreliable"
+
+
+def test_api_marks_missing_scale_unreliable_without_defaulting(mock_inference_result):
+    from vision_service.api import _build_detection_response
+
+    response = _build_detection_response(
+        mock_inference_result,
+        {},
+        False,
+        "test-request",
+    )
+    food = json.loads(response.body)["foods"][0]
+
+    assert food["volume_cm3"] is None
+    assert food["volume_status"] == "unreliable"
+
+
+def test_api_keeps_gemma_scale_in_volume_calculation(mock_inference_result):
+    from vision_service.api import _build_detection_response
+
+    response = _build_detection_response(
+        mock_inference_result,
+        {"burger": {"thickness": 5.0, "diameter": 10.0}},
+        False,
+        "test-request",
+    )
+    food = json.loads(response.body)["foods"][0]
+
+    assert food["volume_status"] == "valid"
+    assert food["volume_cm3"] > 0
+    assert food["scale_factor_applied"] == pytest.approx(0.1)
+    assert food["mask_b64"] == "Ym9ndXM="

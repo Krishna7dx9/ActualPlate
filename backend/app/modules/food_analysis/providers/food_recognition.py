@@ -1,12 +1,17 @@
 import base64
 import json
 import logging
-import math
 import os
 import re
 
 from dotenv import load_dotenv
 from openai import OpenAI, OpenAIError
+
+from backend.app.modules.food_analysis.contracts import (
+    is_positive_finite_number,
+    normalize_food_label,
+    optional_positive_finite_number,
+)
 
 
 SYSTEM_PROMPT = """
@@ -41,19 +46,8 @@ def _strip_json_fences(text: str) -> str:
     return re.sub(r"\s*\`\`\`$", "", cleaned)
 
 
-def _is_positive_finite_number(value: object) -> bool:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return False
-
-    try:
-        numeric_value = float(value)
-    except (OverflowError, ValueError):
-        return False
-
-    return math.isfinite(numeric_value) and numeric_value > 0
-
-
 def _validate_items(items: object) -> list[dict]:
+    """Validate Gemma output without fabricating missing physical estimates."""
     if not isinstance(items, list):
         return []
 
@@ -63,35 +57,20 @@ def _validate_items(items: object) -> list[dict]:
         if not isinstance(item, dict):
             continue
 
-        query = item.get("search_query")
+        query = normalize_food_label(item.get("search_query"))
         density = item.get("density_g_cm3")
-        diameter = item.get("estimated_diameter_cm")
-        thickness = item.get("estimated_thickness_cm")
-
-        if not isinstance(query, str) or not query.strip():
+        if query is None or not is_positive_finite_number(density):
             continue
-
-        if not _is_positive_finite_number(density):
-            continue
-
-        # Missing or invalid dimensions must not cause fabricated defaults.
-        # Keep the recognized food, allowing downstream volume estimation to
-        # mark its scale as unavailable rather than discarding the food.
-        if not _is_positive_finite_number(diameter):
-            diameter = None
-
-        if not _is_positive_finite_number(thickness):
-            thickness = None
 
         valid_items.append(
             {
-                "search_query": query.strip(),
+                "search_query": query,
                 "density_g_cm3": float(density),
-                "estimated_diameter_cm": (
-                    float(diameter) if diameter is not None else None
+                "estimated_diameter_cm": optional_positive_finite_number(
+                    item.get("estimated_diameter_cm")
                 ),
-                "estimated_thickness_cm": (
-                    float(thickness) if thickness is not None else None
+                "estimated_thickness_cm": optional_positive_finite_number(
+                    item.get("estimated_thickness_cm")
                 ),
             }
         )

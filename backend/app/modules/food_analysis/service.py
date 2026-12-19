@@ -1,8 +1,14 @@
 import logging
+import math
 
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.integrations.vision_service_client import VisionServiceClient
+from backend.app.modules.food_analysis.contracts import (
+    is_positive_finite_number,
+    normalize_food_label,
+    optional_positive_finite_number,
+)
 from backend.app.modules.food_analysis.providers.food_recognition import detect_food
 from backend.app.modules.food_analysis.types import ValidatedImage
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
@@ -20,14 +26,29 @@ def recognize_foods(image: ValidatedImage):
 
 
 def build_scale_map(detected_foods: list) -> dict:
-    """Build individual scale estimates for every recognized food."""
-    return {
-        food["search_query"].strip().lower(): {
-            "thickness": food.get("estimated_thickness_cm"),
-            "diameter": food.get("estimated_diameter_cm"),
+    """Preserve each valid Gemma estimate; unavailable dimensions remain null."""
+    if not isinstance(detected_foods, list):
+        raise ValueError("Food recognition output must be a list.")
+
+    scale_map = {}
+    for food in detected_foods:
+        if not isinstance(food, dict):
+            raise ValueError("Food recognition returned an invalid food record.")
+
+        label = normalize_food_label(food.get("search_query"))
+        if label is None:
+            raise ValueError("Food recognition returned an invalid food label.")
+
+        scale_map[label.lower()] = {
+            "thickness": optional_positive_finite_number(
+                food.get("estimated_thickness_cm")
+            ),
+            "diameter": optional_positive_finite_number(
+                food.get("estimated_diameter_cm")
+            ),
         }
-        for food in detected_foods
-    }
+
+    return scale_map
 
 
 def detect_geometry(
@@ -37,25 +58,46 @@ def detect_geometry(
 ) -> dict:
     """Request detection, segmentation, depth and volume from Vision Service."""
     scale_map = build_scale_map(detected_foods)
+    labels = [food["search_query"].strip() for food in detected_foods]
 
     return vision_service_client.detect(
         image_bytes=image_bytes,
-        labels=[item["search_query"] for item in detected_foods],
+        labels=labels,
         media_type=media_type,
         scale_map=scale_map,
     )
 
 
 def merge_volumes(foods_data: list) -> dict:
-    """Aggregate volumes belonging to the same food label."""
-    merged = {}
+    """Aggregate only positive finite volumes for valid food labels."""
+    if not isinstance(foods_data, list):
+        return {}
 
+    volumes_by_label = {}
     for item in foods_data:
-        label = item.get("label", "").strip().lower()
-        volume = item.get("volume_cm3", 0.0)
+        if not isinstance(item, dict):
+            continue
 
-        if label and volume:
-            merged[label] = merged.get(label, 0) + volume
+        label = normalize_food_label(item.get("label"))
+        volume = item.get("volume_cm3")
+        if label is None or not is_positive_finite_number(volume):
+            continue
+
+        volumes_by_label.setdefault(label.lower(), []).append(float(volume))
+
+    merged = {}
+    for label, volumes in volumes_by_label.items():
+        try:
+            total = math.fsum(volumes)
+        except OverflowError:
+            logger.warning(
+                "Food volume aggregation overflowed",
+                extra={"event": "food_volume_aggregation_invalid"},
+            )
+            continue
+
+        if is_positive_finite_number(total):
+            merged[label] = total
 
     return merged
 
@@ -64,31 +106,48 @@ def build_nutrition_results(
     detected_foods: list,
     foods_data: list,
 ) -> list:
-    """Convert estimated food volumes into nutritional results."""
+    """Convert valid estimated food volumes and densities into nutrition results."""
     merged = merge_volumes(foods_data)
     nutrition_results = []
 
     for item in detected_foods:
-        query = item["search_query"]
-        density = item["density_g_cm3"]
-        matched_volume = merged.get(query.strip().lower())
+        if not isinstance(item, dict):
+            continue
 
-        if matched_volume:
-            mass = matched_volume * density
+        query = normalize_food_label(item.get("search_query"))
+        density = item.get("density_g_cm3")
+        if query is None or not is_positive_finite_number(density):
+            logger.warning(
+                "Skipping nutrition calculation with invalid food measurements",
+                extra={"event": "food_mass_inputs_invalid"},
+            )
+            continue
 
-            try:
-                data = search_food(query)
+        matched_volume = merged.get(query.lower())
+        if matched_volume is None:
+            continue
 
-                if "error" not in data:
-                    nutrition_results.append(
-                        format_nutrition_response(data, mass)
-                    )
+        mass = matched_volume * float(density)
+        if not is_positive_finite_number(mass):
+            logger.warning(
+                "Skipping nutrition calculation with invalid estimated mass",
+                extra={"event": "food_mass_invalid"},
+            )
+            continue
 
-            except Exception:
-                logger.exception(
-                    "Nutrition enrichment failed for a detected food",
-                    extra={"event": "nutrition_enrichment_failed"},
-                )
+        try:
+            data = search_food(query)
+
+            if isinstance(data, dict) and "error" not in data:
+                formatted = format_nutrition_response(data, mass)
+                if isinstance(formatted, dict) and "error" not in formatted:
+                    nutrition_results.append(formatted)
+
+        except Exception:
+            logger.exception(
+                "Nutrition enrichment failed for a detected food",
+                extra={"event": "nutrition_enrichment_failed"},
+            )
 
     return nutrition_results
 
@@ -100,16 +159,27 @@ def build_response(
     *,
     strip_masks: bool = False,
 ) -> dict:
-    """Construct the existing public food-analysis response."""
-    geometry = foods_data
+    """Construct the food-analysis response and enforce its normal mask contract."""
+    if not isinstance(foods_data, list):
+        raise ValueError("Vision Service foods must be a list.")
+
+    for item in foods_data:
+        if not isinstance(item, dict) or normalize_food_label(item.get("label")) is None:
+            raise ValueError("Vision Service returned an invalid food record.")
+
+        if not strip_masks:
+            mask_b64 = item.get("mask_b64")
+            if not isinstance(mask_b64, str) or not mask_b64.strip():
+                raise ValueError("Vision Service response is missing a food mask.")
 
     if strip_masks:
         geometry = []
-
         for item in foods_data:
             clean_item = item.copy()
             clean_item.pop("mask_b64", None)
             geometry.append(clean_item)
+    else:
+        geometry = foods_data
 
     return {
         "foods": nutrition_results,

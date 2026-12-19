@@ -1,6 +1,8 @@
 import asyncio
 from unittest.mock import call, patch
 
+import pytest
+
 from backend.app.modules.food_analysis import service
 from backend.app.modules.food_analysis.types import ValidatedImage
 
@@ -222,7 +224,7 @@ def test_process_image_uses_image_bytes_and_offloads_blocking_operations():
         extension=".png",
     )
     detected_foods = [{"search_query": "pizza"}]
-    foods_data = [{"label": "pizza", "volume_cm3": 100.0}]
+    foods_data = [{"label": "pizza", "volume_cm3": 100.0, "mask_b64": "bWFzaw=="}]
     event_loop_thread = threading.get_ident()
     worker_threads = []
 
@@ -300,3 +302,97 @@ def test_build_nutrition_results_logs_provider_exceptions():
         "Nutrition enrichment failed for a detected food",
         extra={"event": "nutrition_enrichment_failed"},
     )
+
+
+def test_build_scale_map_preserves_missing_and_invalid_estimates_as_unavailable():
+    detected_foods = [
+        {
+            "search_query": "bagel",
+            "estimated_diameter_cm": 10.0,
+            "estimated_thickness_cm": None,
+        },
+        {
+            "search_query": "fries",
+            "estimated_diameter_cm": float("inf"),
+            "estimated_thickness_cm": True,
+        },
+    ]
+
+    assert service.build_scale_map(detected_foods) == {
+        "bagel": {"thickness": None, "diameter": 10.0},
+        "fries": {"thickness": None, "diameter": None},
+    }
+
+
+def test_merge_volumes_ignores_non_positive_non_finite_and_boolean_values():
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": float("nan")},
+        {"label": "fries", "volume_cm3": float("inf")},
+        {"label": "sauce", "volume_cm3": 0.0},
+        {"label": "rice", "volume_cm3": -2.0},
+        {"label": "burger", "volume_cm3": True},
+        {"label": "", "volume_cm3": 10.0},
+    ]
+
+    assert service.merge_volumes(foods_data) == {"pizza": 100.0}
+
+
+def test_merge_volumes_rejects_overflowed_totals():
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 1e308},
+        {"label": "pizza", "volume_cm3": 1e308},
+    ]
+
+    assert service.merge_volumes(foods_data) == {}
+
+
+def test_build_nutrition_results_skips_invalid_density_and_mass():
+    detected_foods = [
+        {"search_query": "bad-density", "density_g_cm3": float("nan")},
+        {"search_query": "boolean-density", "density_g_cm3": True},
+        {"search_query": "pizza", "density_g_cm3": 0.9},
+        {"search_query": "overflow", "density_g_cm3": 1e308},
+    ]
+    foods_data = [
+        {"label": "bad-density", "volume_cm3": 100.0},
+        {"label": "boolean-density", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "overflow", "volume_cm3": 1e308},
+    ]
+
+    with (
+        patch.object(service, "search_food", return_value={"food": "pizza"}) as mock_search,
+        patch.object(
+            service,
+            "format_nutrition_response",
+            return_value={"food": "pizza", "mass_g": 90.0},
+        ) as mock_formatter,
+    ):
+        result = service.build_nutrition_results(detected_foods, foods_data)
+
+    assert result == [{"food": "pizza", "mass_g": 90.0}]
+    mock_search.assert_called_once_with("pizza")
+    mock_formatter.assert_called_once_with({"food": "pizza"}, 90.0)
+
+
+def test_build_response_preserves_masks_and_reports_exact_detection_count():
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 100.0, "mask_b64": "cGl6emEtbWFzaw=="},
+        {"label": "fries", "volume_cm3": None, "mask_b64": "ZnJpZXMtbWFzaw=="},
+    ]
+
+    with patch.object(service, "aggregate_nutrition", return_value={}):
+        result = service.build_response([], foods_data, [])
+
+    assert result["total_detected"] == 2
+    assert len(result["geometry"]) == 2
+    assert result["geometry"][0]["mask_b64"] == foods_data[0]["mask_b64"]
+    assert result["geometry"][1]["mask_b64"] == foods_data[1]["mask_b64"]
+
+
+def test_build_response_rejects_missing_mask_in_normal_response():
+    foods_data = [{"label": "pizza", "volume_cm3": 100.0}]
+
+    with pytest.raises(ValueError, match="missing a food mask"):
+        service.build_response([], foods_data, [])
