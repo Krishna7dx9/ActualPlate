@@ -92,7 +92,7 @@ class VisionServiceClient:
                 "Unable to complete the Vision Service request."
             ) from exc
 
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or not isinstance(payload.get("foods"), list):
             logger.error(
                 "Vision Service returned an invalid response payload",
                 extra={"event": "vision_service_invalid_response"},
