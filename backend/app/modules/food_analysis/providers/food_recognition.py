@@ -68,18 +68,28 @@ def _validate_items(items: object) -> list[dict]:
         if not isinstance(query, str) or not query.strip():
             continue
 
-        if not all(
-            _is_positive_finite_number(value)
-            for value in (density, diameter, thickness)
-        ):
+        if not _is_positive_finite_number(density):
             continue
+
+        # Missing or invalid dimensions must not cause fabricated defaults.
+        # Keep the recognized food, allowing downstream volume estimation to
+        # mark its scale as unavailable rather than discarding the food.
+        if not _is_positive_finite_number(diameter):
+            diameter = None
+
+        if not _is_positive_finite_number(thickness):
+            thickness = None
 
         valid_items.append(
             {
                 "search_query": query.strip(),
                 "density_g_cm3": float(density),
-                "estimated_diameter_cm": float(diameter),
-                "estimated_thickness_cm": float(thickness),
+                "estimated_diameter_cm": (
+                    float(diameter) if diameter is not None else None
+                ),
+                "estimated_thickness_cm": (
+                    float(thickness) if thickness is not None else None
+                ),
             }
         )
 
