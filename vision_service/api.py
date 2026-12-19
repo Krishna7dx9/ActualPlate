@@ -323,8 +323,15 @@ def _build_detection_response(
     # 6. Dim the background (outside the mask) so the food pops and the halo noise is hidden
     depth_color[~combined_mask] = (depth_color[~combined_mask] * 0.3).astype(np.uint8)
     
-    _, depth_buffer = cv2.imencode('.png', depth_color)
-    depth_b64 = base64.b64encode(depth_buffer).decode('utf-8')
+    encoded, depth_buffer = cv2.imencode(".png", depth_color)
+    if (
+        not encoded
+        or not isinstance(depth_buffer, np.ndarray)
+        or depth_buffer.size == 0
+    ):
+        raise RuntimeError("Unable to encode depth preview.")
+
+    depth_b64 = base64.b64encode(depth_buffer).decode("utf-8")
     
     response = {
         "foods": foods,
