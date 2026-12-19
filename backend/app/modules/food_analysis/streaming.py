@@ -1,4 +1,5 @@
 import base64
+import binascii
 import json
 import logging
 
@@ -36,17 +37,70 @@ def _event(step: str, status: str, message: str, **data) -> str:
 
 def _encode_jpeg(image: np.ndarray) -> str:
     encoded, buffer = cv2.imencode(".jpg", image)
-    if not encoded:
+    if not encoded or not isinstance(buffer, np.ndarray) or buffer.size == 0:
         raise ValueError("Unable to encode image preview.")
 
     return base64.b64encode(buffer).decode("utf-8")
+
+
+def _decode_preview_mask(mask_b64: object) -> np.ndarray | None:
+    """Decode a preview mask, returning None for invalid or unavailable masks."""
+    if mask_b64 is None:
+        return None
+
+    if not isinstance(mask_b64, str):
+        logger.warning(
+            "Skipping preview mask with an invalid payload type",
+            extra={"event": "stream_preview_mask_invalid"},
+        )
+        return None
+
+    if not mask_b64:
+        return None
+
+    try:
+        mask_bytes = base64.b64decode(mask_b64, validate=True)
+    except (binascii.Error, ValueError):
+        logger.warning(
+            "Skipping preview mask with invalid Base64",
+            extra={"event": "stream_preview_mask_invalid_base64"},
+        )
+        return None
+
+    if not mask_bytes:
+        logger.warning(
+            "Skipping empty preview mask",
+            extra={"event": "stream_preview_mask_empty"},
+        )
+        return None
+
+    try:
+        mask = cv2.imdecode(
+            np.frombuffer(mask_bytes, dtype=np.uint8),
+            cv2.IMREAD_GRAYSCALE,
+        )
+    except cv2.error:
+        logger.warning(
+            "Skipping preview mask that OpenCV could not decode",
+            extra={"event": "stream_preview_mask_decode_failed"},
+        )
+        return None
+
+    if mask is None or mask.ndim != 2 or mask.size == 0:
+        logger.warning(
+            "Skipping preview mask that did not decode to a valid image",
+            extra={"event": "stream_preview_mask_decode_failed"},
+        )
+        return None
+
+    return mask
 
 
 def _build_previews(image_bytes: bytes, foods_data: list[dict]) -> tuple[str, str]:
     """Build annotated previews directly from bytes without filesystem I/O."""
     encoded_image = np.frombuffer(image_bytes, dtype=np.uint8)
     image_array = cv2.imdecode(encoded_image, cv2.IMREAD_COLOR)
-    if image_array is None:
+    if image_array is None or image_array.size == 0:
         raise ValueError("Uploaded image could not be decoded for preview.")
 
     detection_preview = image_array.copy()
@@ -60,24 +114,23 @@ def _build_previews(image_bytes: bytes, foods_data: list[dict]) -> tuple[str, st
             x1, y1, x2, y2 = map(int, bbox)
             cv2.rectangle(detection_preview, (x1, y1), (x2, y2), color, 2)
 
-        mask_b64 = item.get("mask_b64")
-        if not mask_b64:
-            continue
-
-        mask_bytes = base64.b64decode(mask_b64)
-        mask = cv2.imdecode(
-            np.frombuffer(mask_bytes, dtype=np.uint8),
-            cv2.IMREAD_GRAYSCALE,
-        )
+        mask = _decode_preview_mask(item.get("mask_b64"))
         if mask is None:
             continue
 
         if mask.shape != image_array.shape[:2]:
-            mask = cv2.resize(
-                mask,
-                (image_array.shape[1], image_array.shape[0]),
-                interpolation=cv2.INTER_NEAREST,
-            )
+            try:
+                mask = cv2.resize(
+                    mask,
+                    (image_array.shape[1], image_array.shape[0]),
+                    interpolation=cv2.INTER_NEAREST,
+                )
+            except cv2.error:
+                logger.warning(
+                    "Skipping preview mask that could not be resized",
+                    extra={"event": "stream_preview_mask_resize_failed"},
+                )
+                continue
 
         colored_mask = np.zeros_like(segmentation_preview)
         colored_mask[mask > 127] = color

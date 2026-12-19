@@ -1,5 +1,7 @@
 import base64
 import json
+
+import pytest
 from unittest.mock import patch
 
 import numpy as np
@@ -144,3 +146,67 @@ def test_stream_upload_reports_safe_vision_service_failure(valid_image_bytes):
     assert events[-1]["status"] == "error"
     assert "temporarily unavailable" in events[-1]["message"]
     assert "private endpoint details" not in response.text
+
+
+
+def test_build_previews_skips_invalid_masks_and_keeps_valid_masks():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    image_array = np.zeros((8, 8, 3), dtype=np.uint8)
+    mask_array = np.full((8, 8), 255, dtype=np.uint8)
+    encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
+    foods_data = [
+        {"mask_b64": "not-base64!"},
+        {"mask_b64": base64.b64encode(b"not-an-image").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"valid-mask").decode("ascii")},
+    ]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+            side_effect=[image_array, None, mask_array],
+        ) as mock_imdecode,
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imencode",
+            return_value=(True, encoded_preview),
+        ) as mock_imencode,
+    ):
+        detection_preview, segmentation_preview = _build_previews(
+            b"encoded-image",
+            foods_data,
+        )
+
+    assert mock_imdecode.call_count == 3
+    assert mock_imencode.call_count == 2
+    assert base64.b64decode(detection_preview) == b"preview"
+    assert base64.b64decode(segmentation_preview) == b"preview"
+
+
+def test_build_previews_rejects_undecodable_source_image():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+        return_value=None,
+    ):
+        with pytest.raises(ValueError, match="could not be decoded"):
+            _build_previews(b"invalid-image", [])
+
+
+@pytest.mark.parametrize(
+    "encode_result",
+    [
+        (False, np.array([1], dtype=np.uint8)),
+        (True, None),
+        (True, np.array([], dtype=np.uint8)),
+    ],
+)
+def test_encode_jpeg_rejects_failed_or_empty_encoder_output(encode_result):
+    from backend.app.modules.food_analysis.streaming import _encode_jpeg
+
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imencode",
+        return_value=encode_result,
+    ):
+        with pytest.raises(ValueError, match="Unable to encode image preview"):
+            _encode_jpeg(np.zeros((2, 2, 3), dtype=np.uint8))
