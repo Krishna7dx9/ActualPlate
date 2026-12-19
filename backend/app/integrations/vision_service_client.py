@@ -19,8 +19,12 @@ class VisionServiceError(RuntimeError):
     """Raised when the Vision Service cannot complete an inference request."""
 
 
-def _validate_foods_response(foods: object) -> None:
-    """Validate the worker's per-food response before backend calculations."""
+def _validate_foods_response(
+    foods: object,
+    *,
+    validate_mask_payloads: bool = True,
+) -> None:
+    """Validate worker food records and optionally enforce encoded mask payloads."""
     if not isinstance(foods, list):
         raise ValueError("foods must be a list.")
 
@@ -31,17 +35,18 @@ def _validate_foods_response(foods: object) -> None:
         if normalize_food_label(food.get("label")) is None:
             raise ValueError("food record label is invalid.")
 
-        mask_b64 = food.get("mask_b64")
-        if not isinstance(mask_b64, str) or not mask_b64:
-            raise ValueError("food record mask is missing.")
+        if validate_mask_payloads:
+            mask_b64 = food.get("mask_b64")
+            if not isinstance(mask_b64, str) or not mask_b64:
+                raise ValueError("food record mask is missing.")
 
-        try:
-            decoded_mask = base64.b64decode(mask_b64, validate=True)
-        except (ValueError, base64.binascii.Error) as exc:
-            raise ValueError("food record mask is invalid.") from exc
+            try:
+                decoded_mask = base64.b64decode(mask_b64, validate=True)
+            except ValueError as exc:
+                raise ValueError("food record mask is invalid.") from exc
 
-        if not decoded_mask:
-            raise ValueError("food record mask is empty.")
+            if not decoded_mask:
+                raise ValueError("food record mask is empty.")
 
         volume_status = food.get("volume_status")
         volume = food.get("volume_cm3")
@@ -74,6 +79,8 @@ class VisionServiceClient:
         media_type: str,
         scale_map: dict | None = None,
         debug: bool = False,
+        *,
+        validate_mask_payloads: bool = True,
     ) -> dict:
         """Send the original image bytes to the Vision Service as multipart data."""
         if not image_bytes:
@@ -145,7 +152,10 @@ class VisionServiceClient:
             )
 
         try:
-            _validate_foods_response(payload.get("foods"))
+            _validate_foods_response(
+                payload.get("foods"),
+                validate_mask_payloads=validate_mask_payloads,
+            )
         except ValueError as exc:
             logger.error(
                 "Vision Service returned invalid food records",

@@ -213,3 +213,28 @@ def test_detect_accepts_unavailable_volume_with_null_value(monkeypatch):
 
     assert result["foods"][0]["volume_cm3"] is None
     assert result["foods"][0]["volume_status"] == "unreliable"
+
+def test_detect_skips_mask_payload_validation_when_masks_are_preview_only(
+    monkeypatch,
+):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {
+        "foods": [
+            _valid_food_record(mask_b64="not base64!"),
+            _valid_food_record(mask_b64=None),
+        ]
+    }
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        result = client.detect(
+            b"image-bytes",
+            ["pizza"],
+            "image/jpeg",
+            validate_mask_payloads=False,
+        )
+
+    assert len(result["foods"]) == 2

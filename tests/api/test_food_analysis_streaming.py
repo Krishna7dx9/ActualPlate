@@ -43,7 +43,10 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
 
     with (
         patch("backend.app.modules.food_analysis.service.recognize_foods", return_value=detected_foods),
-        patch("backend.app.modules.food_analysis.service.detect_geometry", return_value={"foods": foods_data, "depth_b64": "fake-depth"}),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            return_value={"foods": foods_data, "depth_b64": "fake-depth"},
+        ) as mock_detect_geometry,
         patch("backend.app.modules.food_analysis.service.build_nutrition_results", return_value=[]),
         patch("backend.app.modules.food_analysis.service.aggregate_nutrition", return_value={}),
         patch(
@@ -61,6 +64,7 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["access-control-allow-origin"] == TEST_ALLOWED_ORIGIN
+    assert mock_detect_geometry.call_args.kwargs["validate_mask_payloads"] is False
 
     events = parse_sse_events(response.text)
 

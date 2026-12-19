@@ -55,6 +55,8 @@ def detect_geometry(
     image_bytes: bytes,
     detected_foods: list,
     media_type: str,
+    *,
+    validate_mask_payloads: bool = True,
 ) -> dict:
     """Request detection, segmentation, depth and volume from Vision Service."""
     scale_map = build_scale_map(detected_foods)
@@ -65,6 +67,7 @@ def detect_geometry(
         labels=labels,
         media_type=media_type,
         scale_map=scale_map,
+        validate_mask_payloads=validate_mask_payloads,
     )
 
 

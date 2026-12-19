@@ -1,5 +1,4 @@
 import base64
-import binascii
 import json
 import logging
 
@@ -60,7 +59,7 @@ def _decode_preview_mask(mask_b64: object) -> np.ndarray | None:
 
     try:
         mask_bytes = base64.b64decode(mask_b64, validate=True)
-    except (binascii.Error, ValueError):
+    except ValueError:
         logger.warning(
             "Skipping preview mask with invalid Base64",
             extra={"event": "stream_preview_mask_invalid_base64"},
@@ -181,6 +180,7 @@ async def process_image_stream(image: ValidatedImage):
             image.content,
             detected_foods,
             image.media_type,
+            validate_mask_payloads=False,
         )
     except VisionServiceError:
         logger.exception(
