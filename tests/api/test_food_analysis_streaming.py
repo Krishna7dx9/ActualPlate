@@ -20,7 +20,7 @@ def parse_sse_events(response_text):
     ]
 
 
-def test_stream_upload_emits_expected_events_and_strips_masks():
+def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes):
     detected_foods = [{
         "search_query": "pizza",
         "density_g_cm3": 0.9,
@@ -50,7 +50,7 @@ def test_stream_upload_emits_expected_events_and_strips_masks():
     ):
         response = client.post(
             "/upload-image-stream",
-            files={"file": ("pizza.jpg", b"fake-image", "image/jpeg")},
+            files={"file": ("pizza.jpg", valid_image_bytes, "image/jpeg")},
             headers={"Origin": TEST_ALLOWED_ORIGIN},
         )
 
@@ -74,14 +74,14 @@ def test_stream_upload_emits_expected_events_and_strips_masks():
     assert "mask_b64" not in final_payload["geometry"][0]
 
 
-def test_stream_upload_stops_when_no_food_is_detected():
+def test_stream_upload_stops_when_no_food_is_detected(valid_image_bytes):
     with (
         patch("backend.app.modules.food_analysis.service.recognize_foods", return_value=[]),
         patch("backend.app.modules.food_analysis.service.detect_geometry") as mock_geometry,
     ):
         response = client.post(
             "/upload-image-stream",
-            files={"file": ("empty.jpg", b"fake-image", "image/jpeg")},
+            files={"file": ("empty.jpg", valid_image_bytes, "image/jpeg")},
         )
 
     assert response.status_code == 200

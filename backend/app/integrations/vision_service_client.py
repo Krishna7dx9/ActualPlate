@@ -34,6 +34,7 @@ class VisionServiceClient:
         self,
         image_path: str,
         labels: list[str],
+        media_type: str,
         scale_map: dict | None = None,
         debug: bool = False,
     ):
@@ -56,7 +57,7 @@ class VisionServiceClient:
                     "file": (
                         os.path.basename(image_path),
                         image,
-                        "image/jpeg",
+                        media_type,
                     )
                 },
                 data=data,

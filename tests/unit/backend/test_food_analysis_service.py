@@ -3,6 +3,24 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from backend.app.modules.food_analysis import service
+from backend.app.modules.food_analysis.types import ValidatedImage
+
+
+def test_recognize_foods_passes_original_media_type_to_provider():
+    image = ValidatedImage(
+        content=b"original-png-bytes",
+        media_type="image/png",
+        extension=".png",
+    )
+
+    with patch.object(service, "detect_food", return_value=[]) as mock_detect_food:
+        result = service.recognize_foods(image)
+
+    assert result == []
+    mock_detect_food.assert_called_once_with(
+        image.content,
+        media_type="image/png",
+    )
 
 
 def test_build_scale_map_preserves_individual_food_estimates():
@@ -42,13 +60,14 @@ def test_detect_geometry_sends_scale_map_and_labels():
         "detect",
         return_value=expected_response,
     ) as mock_detect:
-        result = service.detect_geometry("food.jpg", detected_foods)
+        result = service.detect_geometry("food.png", detected_foods, "image/png")
 
     assert result == expected_response
 
     mock_detect.assert_called_once_with(
-        image_path="food.jpg",
+        image_path="food.png",
         labels=["pizza", "fries"],
+        media_type="image/png",
         scale_map={
             "pizza": {"thickness": 2.0, "diameter": 20.0},
             "fries": {"thickness": 0.5, "diameter": 8.0},
@@ -184,20 +203,20 @@ def test_build_response_removes_masks_without_mutating_source():
 
 
 def test_temporary_image_is_removed_after_context():
-    image = b"test-image-data"
+    image = ValidatedImage(
+        content=b"test-image-data",
+        media_type="image/png",
+        extension=".png",
+    )
 
     with service.temporary_image(image) as image_path:
         path = Path(image_path)
 
         assert path.is_file()
-        assert path.read_bytes() == image
+        assert path.suffix == ".png"
+        assert path.read_bytes() == image.content
 
     assert not path.exists()
-
-
-class FakeUpload:
-    async def read(self):
-        return b"fake-image-data"
 
 
 def test_process_image_returns_error_when_no_food_is_detected():
@@ -205,7 +224,7 @@ def test_process_image_returns_error_when_no_food_is_detected():
         patch.object(service, "recognize_foods", return_value=[]),
         patch.object(service, "detect_geometry") as mock_geometry,
     ):
-        result = asyncio.run(service.process_image(FakeUpload()))
+        result = asyncio.run(service.process_image(ValidatedImage(b"fake-image-data", "image/png", ".png")))
 
     assert result == {"error": "Food not detected"}
     mock_geometry.assert_not_called()
@@ -216,10 +235,12 @@ def test_process_image_uses_shared_analysis_operations():
     foods_data = [{"label": "pizza", "volume_cm3": 100.0}]
     observed_paths = []
 
-    def fake_detect_geometry(image_path, foods):
+    def fake_detect_geometry(image_path, foods, media_type):
         assert Path(image_path).is_file()
         observed_paths.append(image_path)
         assert foods == detected_foods
+        assert media_type == "image/png"
+        assert Path(image_path).suffix == ".png"
         return {"foods": foods_data}
 
     with (
@@ -244,7 +265,7 @@ def test_process_image_uses_shared_analysis_operations():
             return_value={"calories": 300},
         ),
     ):
-        result = asyncio.run(service.process_image(FakeUpload()))
+        result = asyncio.run(service.process_image(ValidatedImage(b"fake-image-data", "image/png", ".png")))
 
     assert result["geometry"] == foods_data
     assert result["vlm_output"] == detected_foods

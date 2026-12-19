@@ -136,7 +136,7 @@ def test_json_formatter_emits_structured_request_fields():
     assert payload["duration_ms"] == 12.5
 
 
-def test_unhandled_exception_returns_safe_error_response_and_logs_failure():
+def test_unhandled_exception_returns_safe_error_response_and_logs_failure(valid_image_bytes):
     capture_handler = RecordCaptureHandler()
     middleware_logger = logging.getLogger(
         "backend.app.observability.middleware"
@@ -155,7 +155,7 @@ def test_unhandled_exception_returns_safe_error_response_and_logs_failure():
         ):
             response = client.post(
                 "/upload-image",
-                files={"file": ("image.jpg", b"image-bytes", "image/jpeg")},
+                files={"file": ("image.jpg", valid_image_bytes, "image/jpeg")},
                 headers={"Origin": ALLOWED_ORIGIN},
             )
     finally:

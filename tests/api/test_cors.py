@@ -171,11 +171,11 @@ def test_cors_headers_are_added_to_normal_error_responses():
         headers={"Origin": ALLOWED_ORIGIN},
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 415
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
 
-def test_cors_headers_are_added_to_server_error_responses():
+def test_cors_headers_are_added_to_server_error_responses(valid_image_bytes):
     client = TestClient(
         create_app(cors_origins=[ALLOWED_ORIGIN]),
         raise_server_exceptions=False,
@@ -187,7 +187,7 @@ def test_cors_headers_are_added_to_server_error_responses():
     ):
         response = client.post(
             "/upload-image",
-            files={"file": ("image.jpg", b"image-bytes", "image/jpeg")},
+            files={"file": ("image.jpg", valid_image_bytes, "image/jpeg")},
             headers={"Origin": ALLOWED_ORIGIN},
         )
 

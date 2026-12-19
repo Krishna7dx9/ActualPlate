@@ -7,7 +7,7 @@ client = TestClient(app)
 
 @patch("requests.post")
 @patch("backend.app.modules.food_analysis.service.detect_food")
-def test_regression_multi_food_scale_mapping(mock_detect_food, mock_requests_post):
+def test_regression_multi_food_scale_mapping(mock_detect_food, mock_requests_post, valid_image_bytes):
     """
     REGRESSION TEST: Ensures that multiple foods receive their own distinct scale 
     estimates, fixing the bug where the first food's scale was applied to all foods.
@@ -30,7 +30,7 @@ def test_regression_multi_food_scale_mapping(mock_detect_food, mock_requests_pos
 
     response = client.post(
         "/upload-image",
-        files={"file": ("food.jpg", b"fake", "image/jpeg")}
+        files={"file": ("food.jpg", valid_image_bytes, "image/jpeg")}
     )
     
     assert response.status_code == 200
