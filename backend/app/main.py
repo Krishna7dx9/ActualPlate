@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,14 +14,41 @@ configure_logging()
 logger = logging.getLogger(__name__)
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Track whether application startup has completed."""
+    app.state.ready = False
+    logger.info(
+        "Application startup started",
+        extra={"event": "application_startup"},
+    )
+    app.state.ready = True
+    logger.info(
+        "Application startup completed",
+        extra={"event": "application_ready"},
+    )
+
+    try:
+        yield
+    finally:
+        app.state.ready = False
+        logger.info(
+            "Application shutdown completed",
+            extra={"event": "application_shutdown"},
+        )
+
+
 def create_app(cors_origins: list[str] | None = None):
     # Import routes after logging is configured so import-time application
     # initialization is captured by the structured application logger.
     from backend.app.modules.food_analysis.router import router as upload_router
+    from backend.app.modules.health.router import router as health_router
     from backend.app.modules.nutrition.router import router as nutrition_router
 
-    fastapi_app = FastAPI()
+    fastapi_app = FastAPI(lifespan=lifespan)
+    fastapi_app.state.ready = False
 
+    fastapi_app.include_router(health_router)
     fastapi_app.include_router(nutrition_router)
     fastapi_app.include_router(upload_router)
 
