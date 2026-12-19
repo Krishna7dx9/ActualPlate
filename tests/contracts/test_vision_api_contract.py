@@ -4,6 +4,7 @@ from unittest.mock import patch, MagicMock
 import io
 import json
 import os
+import threading
 import numpy as np
 from PIL import Image
 
@@ -38,7 +39,22 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     # THE FIX: Provide a real numpy array instead of None
     mock_result.depth_map = np.ones((100, 100), dtype=np.float32)
     
-    mock_detect_and_measure.return_value = mock_result
+    event_loop_threads = []
+    inference_threads = []
+    real_run_in_threadpool = __import__(
+        "vision_service.api",
+        fromlist=["run_in_threadpool"],
+    ).run_in_threadpool
+
+    async def track_threadpool_call(function, *args, **kwargs):
+        event_loop_threads.append(threading.get_ident())
+        return await real_run_in_threadpool(function, *args, **kwargs)
+
+    def run_mock_inference(**kwargs):
+        inference_threads.append(threading.get_ident())
+        return mock_result
+
+    mock_detect_and_measure.side_effect = run_mock_inference
 
     # 2. Simulate the exact payload sent by GroundingDINO Detector
     scale_map_payload = {
@@ -57,7 +73,8 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     headers = {"x-api-token": "test-token"}
 
     # 3. Act
-    response = client.post("/detect", data=payload_data, files=files, headers=headers)
+    with patch("vision_service.api.run_in_threadpool", side_effect=track_threadpool_call):
+        response = client.post("/detect", data=payload_data, files=files, headers=headers)
 
     # 4. Assert
     assert response.status_code == 200
@@ -67,6 +84,9 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
         labels=["burger", "fries"],
         focal_px_override=None,
     )
+    assert inference_threads
+    assert event_loop_threads
+    assert inference_threads[0] not in event_loop_threads
 
 @patch("vision_service.api.detect_and_measure")
 def test_vision_api_rejects_invalid_scale_map_json(mock_detect_and_measure):
