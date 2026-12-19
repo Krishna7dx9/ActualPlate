@@ -3,7 +3,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.main import create_app, get_cors_allowed_origins
+from backend.app.config import get_cors_allowed_origins
+from backend.app.main import create_app
 
 
 ALLOWED_ORIGIN = "https://frontend.example"
@@ -21,10 +22,10 @@ def test_cors_origins_are_empty_when_environment_variable_is_blank(monkeypatch):
     assert get_cors_allowed_origins() == []
 
 
-def test_cors_origins_are_parsed_and_deduplicated(monkeypatch):
+def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
     monkeypatch.setenv(
         "BACKEND_CORS_ORIGINS",
-        "https://actualplate.tech, https://www.actualplate.tech, https://actualplate.tech/",
+        "https://actualplate.tech/, HTTPS://WWW.ACTUALPLATE.TECH, https://actualplate.tech:443",
     )
 
     assert get_cors_allowed_origins() == [
@@ -33,17 +34,20 @@ def test_cors_origins_are_parsed_and_deduplicated(monkeypatch):
     ]
 
 
-def test_cors_origins_reject_paths_and_non_http_schemes(monkeypatch):
-    monkeypatch.setenv("BACKEND_CORS_ORIGINS", "https://frontend.example/app")
+@pytest.mark.parametrize(
+    "configured_origin",
+    [
+        "*",
+        "https://frontend.example/app",
+        "ftp://frontend.example",
+        "https://user:password@frontend.example",
+        "https://frontend.example:invalid",
+    ],
+)
+def test_cors_origins_reject_invalid_values(monkeypatch, configured_origin):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", configured_origin)
 
-    with pytest.raises(ValueError, match="HTTP\\(S\\) origins"):
-        get_cors_allowed_origins()
-
-
-def test_cors_origins_reject_wildcard(monkeypatch):
-    monkeypatch.setenv("BACKEND_CORS_ORIGINS", "*")
-
-    with pytest.raises(ValueError, match="wildcard origins are not allowed"):
+    with pytest.raises(ValueError):
         get_cors_allowed_origins()
 
 
