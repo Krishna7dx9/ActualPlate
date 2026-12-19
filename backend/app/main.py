@@ -1,13 +1,24 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.config import get_cors_allowed_origins
-from backend.app.modules.food_analysis.router import router as upload_router
-from backend.app.modules.nutrition.router import router as nutrition_router
+from backend.app.observability.logging import configure_logging
+from backend.app.observability.middleware import RequestObservabilityMiddleware
+
+
+configure_logging()
+logger = logging.getLogger(__name__)
 
 
 def create_app(cors_origins: list[str] | None = None):
+    # Import routes after logging is configured so import-time application
+    # initialization is captured by the structured application logger.
+    from backend.app.modules.food_analysis.router import router as upload_router
+    from backend.app.modules.nutrition.router import router as nutrition_router
+
     fastapi_app = FastAPI()
 
     fastapi_app.include_router(nutrition_router)
@@ -15,25 +26,32 @@ def create_app(cors_origins: list[str] | None = None):
 
     @fastapi_app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
-        import traceback
-
-        print(f"ERROR CAUGHT: {traceback.format_exc()}")
+        logger.exception(
+            "Unhandled application exception",
+            extra={
+                "event": "unhandled_exception",
+                "method": request.method,
+                "path": request.url.path,
+            },
+        )
         return JSONResponse(
             status_code=500,
-            content={"detail": "Internal Server Error", "error": str(exc)},
+            content={"detail": "Internal Server Error"},
         )
 
     allowed_origins = (
         cors_origins if cors_origins is not None else get_cors_allowed_origins()
     )
 
-    # Wrap the complete application so CORS also applies to server-error responses.
+    # Keep CORS outermost so it also applies to server-error responses.
+    # Request IDs are readable by browser clients and accepted from trusted callers.
     return CORSMiddleware(
-        app=fastapi_app,
+        app=RequestObservabilityMiddleware(fastapi_app),
         allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
 
 

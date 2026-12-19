@@ -1,10 +1,15 @@
-import os
 import json
+import logging
+import os
+
 import requests
 
 from dotenv import load_dotenv
 
+
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 VISION_INFERENCE_ENDPOINT = os.getenv("VISION_INFERENCE_ENDPOINT", "")
 
@@ -20,7 +25,10 @@ class VisionServiceClient:
                 "VISION_API_TOKEN must be set for the backend to call the vision worker."
             )
 
-        print(f"Vision Service endpoint: {self.endpoint}")
+        logger.info(
+            "Vision service client initialized",
+            extra={"event": "vision_service_client_initialized"},
+        )
 
     def detect(
         self,
