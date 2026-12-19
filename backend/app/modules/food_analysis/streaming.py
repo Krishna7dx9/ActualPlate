@@ -31,7 +31,7 @@ def _event(step: str, status: str, message: str, **data) -> str:
         "message": message,
         **data,
     }
-    return f"data: {json.dumps(payload)}\\n\\n"
+    return f"data: {json.dumps(payload)}\n\n"
 
 
 def _encode_jpeg(image: np.ndarray) -> str:
