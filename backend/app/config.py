@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from urllib.parse import urlsplit
 
@@ -39,8 +40,10 @@ def _normalize_origin(value: str) -> str:
         raise ValueError("Wildcard and percent-encoded hostnames are not allowed.")
 
     if ":" in hostname:
-        # urlsplit validates IPv6 bracket syntax and the port above.
-        hostname = f"[{hostname.lower()}]"
+        try:
+            hostname = f"[{ipaddress.IPv6Address(hostname).compressed}]"
+        except ValueError as exc:
+            raise ValueError("Origin contains an invalid IPv6 address.") from exc
     else:
         try:
             hostname = hostname.encode("idna").decode("ascii").lower()

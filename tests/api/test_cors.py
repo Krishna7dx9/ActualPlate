@@ -37,7 +37,7 @@ def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
 def test_cors_origins_support_localhost_and_ipv6(monkeypatch):
     monkeypatch.setenv(
         "BACKEND_CORS_ORIGINS",
-        "http://localhost:3000, https://[::1]:8443",
+        "http://localhost:3000, https://[0:0:0:0:0:0:0:1]:8443",
     )
 
     assert get_cors_allowed_origins() == [
