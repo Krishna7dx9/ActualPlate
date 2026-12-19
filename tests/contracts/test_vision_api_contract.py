@@ -4,6 +4,7 @@ from unittest.mock import patch, MagicMock
 import json
 import os
 import numpy as np
+from PIL import Image
 
 # Set the token before importing the app to pass startup validation
 os.environ["VISION_API_TOKEN"] = "test-token"
@@ -11,6 +12,13 @@ os.environ["VISION_API_TOKEN"] = "test-token"
 from vision_service.api import app
 
 client = TestClient(app)
+
+def make_valid_jpeg() -> bytes:
+    image = Image.new("RGB", (16, 16), color="blue")
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
+
 
 @patch("vision_service.api.detect_and_measure")
 def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
@@ -43,7 +51,8 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
         "scale_map": json.dumps(scale_map_payload) # Backend serializes this
     }
     
-    files = {"file": ("test.jpg", b"fake_image_bytes", "image/jpeg")}
+    image_bytes = make_valid_jpeg()
+    files = {"file": ("test.jpg", image_bytes, "image/jpeg")}
     headers = {"x-api-token": "test-token"}
 
     # 3. Act
@@ -52,6 +61,11 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     # 4. Assert
     assert response.status_code == 200
     assert response.json()["request_id"] is not None
+    mock_detect_and_measure.assert_called_once_with(
+        image_bytes=image_bytes,
+        labels=["burger", "fries"],
+        focal_px_override=None,
+    )
 
 @patch("vision_service.api.detect_and_measure")
 def test_vision_api_rejects_invalid_scale_map_json(mock_detect_and_measure):
@@ -64,7 +78,7 @@ def test_vision_api_rejects_invalid_scale_map_json(mock_detect_and_measure):
         "scale_map": "{invalid_json_string}" # Malformed JSON
     }
     
-    files = {"file": ("test.jpg", b"fake_image_bytes", "image/jpeg")}
+    files = {"file": ("test.jpg", make_valid_jpeg(), "image/jpeg")}
     headers = {"x-api-token": "test-token"}
 
     response = client.post("/detect", data=payload_data, files=files, headers=headers)
