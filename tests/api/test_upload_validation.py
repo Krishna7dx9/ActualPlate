@@ -147,7 +147,7 @@ def test_stream_upload_passes_original_png_to_stream_processor():
     image_bytes = make_image("PNG")
 
     async def events():
-        yield "data: complete\\n\\n"
+        yield "data: complete\n\n"
 
     with patch(
         "backend.app.modules.food_analysis.router.streaming.process_image_stream",
