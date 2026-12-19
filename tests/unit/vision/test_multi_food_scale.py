@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from unittest.mock import patch
 import numpy as np
 import os
+from PIL import Image
 
 # We must set the token before importing the app
 os.environ["VISION_API_TOKEN"] = "test-token"
@@ -13,6 +14,14 @@ from vision_service.api import app
 from vision_service.inference.pipeline import InferenceResult, FoodDetection
 
 client = TestClient(app)
+
+
+
+def make_valid_jpeg() -> bytes:
+    image = Image.new("RGB", (16, 16), color="blue")
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 @pytest.fixture
 def mock_inference_result():
@@ -57,11 +66,11 @@ def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_
         "fries": {"thickness": 1.0, "diameter": 2.0}
     }
 
-    fake_image = io.BytesIO(b"fake image bytes")
+    image_bytes = make_valid_jpeg()
     
     response = client.post(
         "/detect",
-        files={"file": ("test.jpg", fake_image, "image/jpeg")},
+        files={"file": ("test.jpg", image_bytes, "image/jpeg")},
         data={
             "labels": "burger,fries",
             "scale_map": json.dumps(scale_map_payload)
@@ -71,6 +80,11 @@ def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_
 
     # Assertions
     assert response.status_code == 200
+    mock_detect_and_measure.assert_called_once_with(
+        image_bytes=image_bytes,
+        labels=["burger", "fries"],
+        focal_px_override=None,
+    )
     data = response.json()
     foods = data["foods"]
     
