@@ -25,12 +25,12 @@ def test_cors_origins_are_empty_when_environment_variable_is_blank(monkeypatch):
 def test_cors_origins_are_parsed_normalized_and_deduplicated(monkeypatch):
     monkeypatch.setenv(
         "BACKEND_CORS_ORIGINS",
-        "https://actualplate.tech/, HTTPS://WWW.ACTUALPLATE.TECH, https://actualplate.tech:443",
+        "https://app.example.com/, HTTPS://WWW.APP.EXAMPLE.COM, https://app.example.com:443",
     )
 
     assert get_cors_allowed_origins() == [
-        "https://actualplate.tech",
-        "https://www.actualplate.tech",
+        "https://app.example.com",
+        "https://www.app.example.com",
     ]
 
 
