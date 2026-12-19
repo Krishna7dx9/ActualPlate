@@ -1,3 +1,5 @@
+import pytest
+
 from backend.app.modules.nutrition.formatter import format_nutrition_response
 
 def test_format_nutrition_perfect_scale():
