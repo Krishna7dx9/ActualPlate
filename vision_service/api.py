@@ -53,7 +53,6 @@ from starlette.concurrency import run_in_threadpool
 
 from vision_service.inference.pipeline import detect_and_measure
 from vision_service.inference.models import models_loaded
-from vision_service.inference.volume import estimate_volume_cm3
 
 
 VISION_API_TOKEN = os.environ.get("VISION_API_TOKEN")
@@ -81,7 +80,6 @@ def _check_auth(x_api_token: str | None) -> None:
         return
     if x_api_token != VISION_API_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid API token.")
-
 
 
 def _run_inference_serially(
