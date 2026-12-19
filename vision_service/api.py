@@ -126,6 +126,189 @@ def _downsample_f32(arr: np.ndarray, max_side: int = MAX_ARRAY_SIDE) -> np.ndarr
     return cv2.resize(arr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
+def _build_detection_response(
+    result,
+    parsed_scale_map: dict,
+    include_arrays: bool,
+    request_id: str,
+) -> JSONResponse:
+    """Serialize inference results outside the ASGI event loop."""
+    foods = []
+    
+    for food, mask in zip(result.foods, result.masks):
+        
+        # Look up the correct scale for THIS specific food
+        food_label_lower = food.label.strip().lower()
+        food_scale = {}
+        
+        # 1. Try exact match
+        if food_label_lower in parsed_scale_map:
+            food_scale = parsed_scale_map[food_label_lower]
+        else:
+            # 2. Controlled Alias Match (Handles known DINO truncations safely)
+            aliases = {
+                "corn": "corn on the cob",
+                "nuggets": "chicken nugget",
+                "fries": "french fries"
+            }
+            alias_target = aliases.get(food_label_lower, food_label_lower)
+            
+            if alias_target in parsed_scale_map:
+                food_scale = parsed_scale_map[alias_target]
+            else:
+                # 3. Strict unambiguous substring match
+                # ONLY use it if there is exactly ONE match to prevent wrong scale assignment
+                possible_matches = [k for k in parsed_scale_map.keys() if food_label_lower in k or k in food_label_lower]
+                if len(possible_matches) == 1:
+                    food_scale = parsed_scale_map[possible_matches[0]]
+                    
+        estimated_thickness_cm = food_scale.get("thickness")
+        estimated_diameter_cm = food_scale.get("diameter")
+    
+        food_record = {
+            "label": food.label,
+            "score": food.score,
+            "mask_pixels": food.mask_pixels,
+            "depth_m": food.depth_m,
+            "bbox": getattr(food, "bbox", None),
+            "mask_b64": getattr(food, "mask_b64", None),
+        }
+    
+        # --- NEW 3D NORMALIZATION MATH ---
+        if estimated_thickness_cm is not None and estimated_diameter_cm is not None:
+            food_depth = result.depth_map[mask]
+            
+            if len(food_depth) > 0:
+                min_d = float(np.min(food_depth))
+                max_d = float(np.max(food_depth))
+                
+                if max_d > min_d:
+                    # 1. Normalize to 0-1 (Compresses the shape)
+                    normalized = (max_d - result.depth_map) / (max_d - min_d)
+                    normalized = np.clip(normalized, 0, 1)
+                else:
+                    normalized = np.zeros_like(result.depth_map)
+                    
+                # 2. Multiply by Gemma's real-world thickness
+                real_height = normalized * float(estimated_thickness_cm)
+                
+                # 3. Calculate real-world pixel area
+                bbox = getattr(food, "bbox", [0,0,0,0])
+                bbox_w_px = max(1.0, bbox[2] - bbox[0])
+                cm_per_px = float(estimated_diameter_cm) / bbox_w_px
+                pixel_area_cm2 = cm_per_px ** 2
+                
+                # 4. Integrate Volume (Sum of Height * Area for each pixel)
+                vol = float(np.sum(real_height[mask]) * pixel_area_cm2)
+                
+                food_record["volume_cm3"] = vol
+                food_record["volume_status"] = "valid"
+                food_record["scale_factor_applied"] = cm_per_px
+            else:
+                food_record["volume_cm3"] = 0.0
+                food_record["volume_status"] = "unreliable"
+        else:
+            # FAIL SAFELY: Do not use the unvalidated MoGe-2 absolute scale fallback
+            food_record["volume_cm3"] = None
+            food_record["volume_status"] = "unreliable"
+            food_record["volume_error"] = "No scale available or label mismatch"
+    
+        if include_arrays:
+            m = np.asarray(mask, dtype=np.uint8)
+            m = _downsample_u8(m, MAX_ARRAY_SIDE)
+            food_record["mask_b64"] = _encode_npz(m)
+    
+        foods.append(food_record)
+    
+    # Encode REAL depth map to Base64 for the UI
+    depth_m = result.depth_map
+    
+    # 1. Sanitize NaN/Inf
+    depth_m = np.nan_to_num(depth_m, nan=0.0, posinf=0.0, neginf=0.0)
+    
+    # 2. Create a combined mask of ALL foods to focus the color scale
+    combined_mask = np.zeros_like(depth_m, dtype=bool)
+    for mask in result.masks:
+        if mask.shape == depth_m.shape:
+            combined_mask |= mask
+    
+    # 3. Clip outliers based ONLY on the food's depth range
+    food_depths = depth_m[combined_mask]
+    if len(food_depths) > 100:
+        p1, p99 = np.percentile(food_depths, [1, 99])
+    else:
+        valid_depths = depth_m[depth_m > 0]
+        p1, p99 = np.percentile(valid_depths, [1, 99]) if len(valid_depths) > 0 else (0, 1)
+        
+    depth_m = np.clip(depth_m, p1, p99)
+        
+    depth_norm = cv2.normalize(depth_m, None, 0, 255, cv2.NORM_MINMAX)
+    depth_uint8 = depth_norm.astype(np.uint8)
+    
+    # 4. Bilateral Filter: smooths flat areas (background) but preserves edges (food)
+    depth_uint8 = cv2.bilateralFilter(depth_uint8, 9, 75, 75)
+    
+    # 5. Apply colormap
+    depth_color = cv2.applyColorMap(depth_uint8, cv2.COLORMAP_INFERNO)
+    
+    # 6. Dim the background (outside the mask) so the food pops and the halo noise is hidden
+    depth_color[~combined_mask] = (depth_color[~combined_mask] * 0.3).astype(np.uint8)
+    
+    _, depth_buffer = cv2.imencode('.png', depth_color)
+    depth_b64 = base64.b64encode(depth_buffer).decode('utf-8')
+    
+    response = {
+        "foods": foods,
+        "image_width": result.image_width,
+        "image_height": result.image_height,
+        "focal_length_px": result.focal_length_px,
+        "depth_unit": result.depth_unit,
+        "request_id": request_id,
+        "depth_b64": depth_b64,
+    }
+    
+    if include_arrays:
+        dm = np.asarray(result.depth_map, dtype=np.float32)
+        dm = _downsample_f32(dm, MAX_ARRAY_SIDE)
+        response["depth_map_b64"] = _encode_npz(dm)
+    
+    return JSONResponse(content=response)
+
+
+def _validate_uploaded_image(
+    image_bytes: bytes,
+    declared_media_type: str,
+) -> None:
+    """Validate worker requests independently of the backend upload validator."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+            actual_media_type = _SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
+            if actual_media_type != declared_media_type:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Image content does not match the declared media type.",
+                )
+            if getattr(uploaded_image, "n_frames", 1) != 1:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Animated images are not supported.",
+                )
+            uploaded_image.verify()
+    except HTTPException:
+        raise
+    except (
+        Image.DecompressionBombError,
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is not a valid image.",
+        ) from exc
+
+
 @app.get("/health")
 async def health() -> dict:
     return {
@@ -161,27 +344,11 @@ async def detect(
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    try:
-        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
-            actual_media_type = _SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
-            if actual_media_type != declared_media_type:
-                raise HTTPException(
-                    status_code=415,
-                    detail="Image content does not match the declared media type.",
-                )
-            if getattr(uploaded_image, "n_frames", 1) != 1:
-                raise HTTPException(
-                    status_code=415,
-                    detail="Animated images are not supported.",
-                )
-            uploaded_image.verify()
-    except HTTPException:
-        raise
-    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file is not a valid image.",
-        ) from exc
+    await run_in_threadpool(
+        _validate_uploaded_image,
+        image_bytes,
+        declared_media_type,
+    )
 
     food_labels = [label.strip() for label in labels.split(",") if label.strip()]
     if not food_labels:
@@ -206,146 +373,13 @@ async def detect(
             focal_px,
         )
 
-        foods = []
-
-        for food, mask in zip(result.foods, result.masks):
-            
-            # Look up the correct scale for THIS specific food
-            food_label_lower = food.label.strip().lower()
-            food_scale = {}
-            
-            # 1. Try exact match
-            if food_label_lower in parsed_scale_map:
-                food_scale = parsed_scale_map[food_label_lower]
-            else:
-                # 2. Controlled Alias Match (Handles known DINO truncations safely)
-                aliases = {
-                    "corn": "corn on the cob",
-                    "nuggets": "chicken nugget",
-                    "fries": "french fries"
-                }
-                alias_target = aliases.get(food_label_lower, food_label_lower)
-                
-                if alias_target in parsed_scale_map:
-                    food_scale = parsed_scale_map[alias_target]
-                else:
-                    # 3. Strict unambiguous substring match
-                    # ONLY use it if there is exactly ONE match to prevent wrong scale assignment
-                    possible_matches = [k for k in parsed_scale_map.keys() if food_label_lower in k or k in food_label_lower]
-                    if len(possible_matches) == 1:
-                        food_scale = parsed_scale_map[possible_matches[0]]
-                        
-            estimated_thickness_cm = food_scale.get("thickness")
-            estimated_diameter_cm = food_scale.get("diameter")
-
-            food_record = {
-                "label": food.label,
-                "score": food.score,
-                "mask_pixels": food.mask_pixels,
-                "depth_m": food.depth_m,
-                "bbox": getattr(food, "bbox", None),
-                "mask_b64": getattr(food, "mask_b64", None),
-            }
-
-            # --- NEW 3D NORMALIZATION MATH ---
-            if estimated_thickness_cm is not None and estimated_diameter_cm is not None:
-                food_depth = result.depth_map[mask]
-                
-                if len(food_depth) > 0:
-                    min_d = float(np.min(food_depth))
-                    max_d = float(np.max(food_depth))
-                    
-                    if max_d > min_d:
-                        # 1. Normalize to 0-1 (Compresses the shape)
-                        normalized = (max_d - result.depth_map) / (max_d - min_d)
-                        normalized = np.clip(normalized, 0, 1)
-                    else:
-                        normalized = np.zeros_like(result.depth_map)
-                        
-                    # 2. Multiply by Gemma's real-world thickness
-                    real_height = normalized * float(estimated_thickness_cm)
-                    
-                    # 3. Calculate real-world pixel area
-                    bbox = getattr(food, "bbox", [0,0,0,0])
-                    bbox_w_px = max(1.0, bbox[2] - bbox[0])
-                    cm_per_px = float(estimated_diameter_cm) / bbox_w_px
-                    pixel_area_cm2 = cm_per_px ** 2
-                    
-                    # 4. Integrate Volume (Sum of Height * Area for each pixel)
-                    vol = float(np.sum(real_height[mask]) * pixel_area_cm2)
-                    
-                    food_record["volume_cm3"] = vol
-                    food_record["volume_status"] = "valid"
-                    food_record["scale_factor_applied"] = cm_per_px
-                else:
-                    food_record["volume_cm3"] = 0.0
-                    food_record["volume_status"] = "unreliable"
-            else:
-                # FAIL SAFELY: Do not use the unvalidated MoGe-2 absolute scale fallback
-                food_record["volume_cm3"] = None
-                food_record["volume_status"] = "unreliable"
-                food_record["volume_error"] = "No scale available or label mismatch"
-
-            if include_arrays:
-                m = np.asarray(mask, dtype=np.uint8)
-                m = _downsample_u8(m, MAX_ARRAY_SIDE)
-                food_record["mask_b64"] = _encode_npz(m)
-
-            foods.append(food_record)
-
-        # Encode REAL depth map to Base64 for the UI
-        depth_m = result.depth_map
-        
-        # 1. Sanitize NaN/Inf
-        depth_m = np.nan_to_num(depth_m, nan=0.0, posinf=0.0, neginf=0.0)
-
-        # 2. Create a combined mask of ALL foods to focus the color scale
-        combined_mask = np.zeros_like(depth_m, dtype=bool)
-        for mask in result.masks:
-            if mask.shape == depth_m.shape:
-                combined_mask |= mask
-
-        # 3. Clip outliers based ONLY on the food's depth range
-        food_depths = depth_m[combined_mask]
-        if len(food_depths) > 100:
-            p1, p99 = np.percentile(food_depths, [1, 99])
-        else:
-            valid_depths = depth_m[depth_m > 0]
-            p1, p99 = np.percentile(valid_depths, [1, 99]) if len(valid_depths) > 0 else (0, 1)
-            
-        depth_m = np.clip(depth_m, p1, p99)
-            
-        depth_norm = cv2.normalize(depth_m, None, 0, 255, cv2.NORM_MINMAX)
-        depth_uint8 = depth_norm.astype(np.uint8)
-        
-        # 4. Bilateral Filter: smooths flat areas (background) but preserves edges (food)
-        depth_uint8 = cv2.bilateralFilter(depth_uint8, 9, 75, 75)
-        
-        # 5. Apply colormap
-        depth_color = cv2.applyColorMap(depth_uint8, cv2.COLORMAP_INFERNO)
-        
-        # 6. Dim the background (outside the mask) so the food pops and the halo noise is hidden
-        depth_color[~combined_mask] = (depth_color[~combined_mask] * 0.3).astype(np.uint8)
-        
-        _, depth_buffer = cv2.imencode('.png', depth_color)
-        depth_b64 = base64.b64encode(depth_buffer).decode('utf-8')
-
-        response = {
-            "foods": foods,
-            "image_width": result.image_width,
-            "image_height": result.image_height,
-            "focal_length_px": result.focal_length_px,
-            "depth_unit": result.depth_unit,
-            "request_id": request_id,
-            "depth_b64": depth_b64,
-        }
-
-        if include_arrays:
-            dm = np.asarray(result.depth_map, dtype=np.float32)
-            dm = _downsample_f32(dm, MAX_ARRAY_SIDE)
-            response["depth_map_b64"] = _encode_npz(dm)
-
-        return JSONResponse(content=response)
+        return await run_in_threadpool(
+            _build_detection_response,
+            result,
+            parsed_scale_map,
+            include_arrays,
+            request_id,
+        )
 
     except Exception as exc:
         logger.exception(
