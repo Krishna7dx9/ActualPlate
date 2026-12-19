@@ -20,7 +20,7 @@ async def validate_image_upload(file: UploadFile) -> ValidatedImage:
     max_upload_bytes = get_max_image_upload_bytes()
     if file.size is not None and file.size > max_upload_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Image upload exceeds the maximum allowed size",
         )
 
@@ -34,7 +34,7 @@ async def validate_image_upload(file: UploadFile) -> ValidatedImage:
 
     if len(image_bytes) > max_upload_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Image upload exceeds the maximum allowed size",
         )
 
