@@ -49,10 +49,12 @@ def test_stream_upload_emits_expected_events_and_strips_masks():
         response = client.post(
             "/upload-image-stream",
             files={"file": ("pizza.jpg", b"fake-image", "image/jpeg")},
+            headers={"Origin": "http://localhost:3000"},
         )
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
 
     events = parse_sse_events(response.text)
 
