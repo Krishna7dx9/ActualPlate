@@ -1,3 +1,5 @@
+import pytest
+
 from backend.app.modules.nutrition.formatter import format_nutrition_response
 
 def test_format_nutrition_perfect_scale():
@@ -58,3 +60,15 @@ def test_format_invalid_mass():
     # THEN: It should safely return an error
     assert "error" in result
     assert result["error"] == "mass_g missing or invalid"
+
+@pytest.mark.parametrize("mass_g", [0, -1, True, float("nan"), float("inf")])
+def test_formatter_rejects_invalid_mass_values(mass_g):
+    data = {
+        "food_name": "pizza",
+        "food_id": "1",
+        "reference_serving": {"grams": 100.0},
+    }
+
+    result = format_nutrition_response(data, mass_g)
+
+    assert "error" in result

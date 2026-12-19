@@ -1,9 +1,15 @@
+import base64
 import json
 import logging
 import os
 
 import requests
+
 from backend.app.config import get_vision_service_timeouts
+from backend.app.modules.food_analysis.contracts import (
+    is_positive_finite_number,
+    normalize_food_label,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -11,6 +17,43 @@ logger = logging.getLogger(__name__)
 
 class VisionServiceError(RuntimeError):
     """Raised when the Vision Service cannot complete an inference request."""
+
+
+def _validate_foods_response(foods: object) -> None:
+    """Validate the worker's per-food response before backend calculations."""
+    if not isinstance(foods, list):
+        raise ValueError("foods must be a list.")
+
+    for food in foods:
+        if not isinstance(food, dict):
+            raise ValueError("food record must be an object.")
+
+        if normalize_food_label(food.get("label")) is None:
+            raise ValueError("food record label is invalid.")
+
+        mask_b64 = food.get("mask_b64")
+        if not isinstance(mask_b64, str) or not mask_b64:
+            raise ValueError("food record mask is missing.")
+
+        try:
+            decoded_mask = base64.b64decode(mask_b64, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise ValueError("food record mask is invalid.") from exc
+
+        if not decoded_mask:
+            raise ValueError("food record mask is empty.")
+
+        volume_status = food.get("volume_status")
+        volume = food.get("volume_cm3")
+
+        if volume_status == "valid":
+            if not is_positive_finite_number(volume):
+                raise ValueError("valid food volume must be positive and finite.")
+        elif volume_status == "unreliable":
+            if volume is not None:
+                raise ValueError("unreliable food volume must be null.")
+        else:
+            raise ValueError("food volume status is invalid.")
 
 
 class VisionServiceClient:
@@ -44,7 +87,7 @@ class VisionServiceClient:
             "debug": "true" if debug else "false",
         }
 
-        if scale_map:
+        if scale_map is not None:
             data["scale_map"] = json.dumps(scale_map)
 
         try:
@@ -92,13 +135,24 @@ class VisionServiceClient:
                 "Unable to complete the Vision Service request."
             ) from exc
 
-        if not isinstance(payload, dict) or not isinstance(payload.get("foods"), list):
+        if not isinstance(payload, dict):
             logger.error(
-                "Vision Service returned an invalid response payload",
+                "Vision Service returned a non-object response payload",
                 extra={"event": "vision_service_invalid_response"},
             )
             raise VisionServiceError(
                 "Vision Service returned an invalid response."
             )
+
+        try:
+            _validate_foods_response(payload.get("foods"))
+        except ValueError as exc:
+            logger.error(
+                "Vision Service returned invalid food records",
+                extra={"event": "vision_service_invalid_response"},
+            )
+            raise VisionServiceError(
+                "Vision Service returned an invalid response."
+            ) from exc
 
         return payload

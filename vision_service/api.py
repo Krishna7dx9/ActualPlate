@@ -40,6 +40,7 @@ import base64
 import io
 import json
 import logging
+import math
 import os
 import threading
 import uuid
@@ -62,6 +63,7 @@ if not VISION_API_TOKEN:
 
 # Maximum side length for arrays returned when include_arrays=true.
 MAX_ARRAY_SIDE = 512
+MAX_FOOD_LABEL_LENGTH = 100
 _SUPPORTED_MEDIA_TYPES = {
     "JPEG": "image/jpeg",
     "PNG": "image/png",
@@ -125,6 +127,47 @@ def _downsample_f32(arr: np.ndarray, max_side: int = MAX_ARRAY_SIDE) -> np.ndarr
     return cv2.resize(arr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
+def _is_positive_finite_number(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+def _validate_scale_map(parsed_scale_map: object) -> dict:
+    if not isinstance(parsed_scale_map, dict):
+        raise HTTPException(status_code=400, detail="scale_map must be a JSON object.")
+
+    validated = {}
+    for label, measurements in parsed_scale_map.items():
+        normalized_label = label.strip() if isinstance(label, str) else ""
+        if (
+            not normalized_label
+            or len(normalized_label) > MAX_FOOD_LABEL_LENGTH
+            or not normalized_label.isprintable()
+            or not isinstance(measurements, dict)
+        ):
+            raise HTTPException(status_code=400, detail="scale_map contains an invalid food entry.")
+
+        normalized = {}
+        for key in ("diameter", "thickness"):
+            value = measurements.get(key)
+            if value is None:
+                normalized[key] = None
+            elif _is_positive_finite_number(value):
+                normalized[key] = float(value)
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="scale_map measurements must be positive finite numbers or null.",
+                )
+        validated[normalized_label.lower()] = normalized
+
+    return validated
+
+
 def _build_detection_response(
     result,
     parsed_scale_map: dict,
@@ -132,9 +175,19 @@ def _build_detection_response(
     request_id: str,
 ) -> JSONResponse:
     """Serialize inference results outside the ASGI event loop."""
+    if len(result.foods) != len(result.masks):
+        raise ValueError("Inference foods and masks must have matching lengths.")
+    if not isinstance(result.depth_map, np.ndarray) or result.depth_map.ndim != 2:
+        raise ValueError("Inference depth map must be a two-dimensional array.")
+
     foods = []
-    
     for food, mask in zip(result.foods, result.masks):
+        if not isinstance(food.label, str) or not food.label.strip() or len(food.label.strip()) > MAX_FOOD_LABEL_LENGTH:
+            raise ValueError("Inference returned an invalid food label.")
+        if not isinstance(mask, np.ndarray) or mask.dtype != np.bool_ or mask.shape != result.depth_map.shape:
+            raise ValueError("Inference returned an invalid food mask.")
+        if not np.any(mask):
+            raise ValueError("Inference returned an empty food mask.")
         
         # Look up the correct scale for THIS specific food
         food_label_lower = food.label.strip().lower()
@@ -163,6 +216,10 @@ def _build_detection_response(
                     
         estimated_thickness_cm = food_scale.get("thickness")
         estimated_diameter_cm = food_scale.get("diameter")
+        if not _is_positive_finite_number(estimated_thickness_cm):
+            estimated_thickness_cm = None
+        if not _is_positive_finite_number(estimated_diameter_cm):
+            estimated_diameter_cm = None
     
         food_record = {
             "label": food.label,
@@ -176,15 +233,24 @@ def _build_detection_response(
         # --- NEW 3D NORMALIZATION MATH ---
         if estimated_thickness_cm is not None and estimated_diameter_cm is not None:
             food_depth = result.depth_map[mask]
-            
-            if len(food_depth) > 0:
-                min_d = float(np.min(food_depth))
-                max_d = float(np.max(food_depth))
+            finite_food_depth = food_depth[np.isfinite(food_depth)]
+            bbox = getattr(food, "bbox", None)
+            bbox_is_valid = (
+                isinstance(bbox, (list, tuple, np.ndarray))
+                and len(bbox) == 4
+                and all(isinstance(v, (int, float, np.number)) and not isinstance(v, (bool, np.bool_)) and math.isfinite(float(v)) and float(v) >= 0 for v in bbox)
+                and float(bbox[2]) > float(bbox[0])
+                and float(bbox[3]) > float(bbox[1])
+            )
+            if len(finite_food_depth) > 0 and bbox_is_valid:
+                min_d = float(np.min(finite_food_depth))
+                max_d = float(np.max(finite_food_depth))
                 
                 if max_d > min_d:
                     # 1. Normalize to 0-1 (Compresses the shape)
                     normalized = (max_d - result.depth_map) / (max_d - min_d)
                     normalized = np.clip(normalized, 0, 1)
+                    normalized = np.where(np.isfinite(normalized), normalized, 0.0)
                 else:
                     normalized = np.zeros_like(result.depth_map)
                     
@@ -192,20 +258,24 @@ def _build_detection_response(
                 real_height = normalized * float(estimated_thickness_cm)
                 
                 # 3. Calculate real-world pixel area
-                bbox = getattr(food, "bbox", [0,0,0,0])
-                bbox_w_px = max(1.0, bbox[2] - bbox[0])
+                bbox_w_px = float(bbox[2]) - float(bbox[0])
                 cm_per_px = float(estimated_diameter_cm) / bbox_w_px
                 pixel_area_cm2 = cm_per_px ** 2
                 
                 # 4. Integrate Volume (Sum of Height * Area for each pixel)
                 vol = float(np.sum(real_height[mask]) * pixel_area_cm2)
-                
-                food_record["volume_cm3"] = vol
-                food_record["volume_status"] = "valid"
-                food_record["scale_factor_applied"] = cm_per_px
+                if _is_positive_finite_number(vol) and _is_positive_finite_number(cm_per_px):
+                    food_record["volume_cm3"] = vol
+                    food_record["volume_status"] = "valid"
+                    food_record["scale_factor_applied"] = cm_per_px
+                else:
+                    food_record["volume_cm3"] = None
+                    food_record["volume_status"] = "unreliable"
+                    food_record["volume_error"] = "Calculated volume is not positive and finite"
             else:
-                food_record["volume_cm3"] = 0.0
+                food_record["volume_cm3"] = None
                 food_record["volume_status"] = "unreliable"
+                food_record["volume_error"] = "Insufficient finite depth or invalid bounding box"
         else:
             # FAIL SAFELY: Do not use the unvalidated MoGe-2 absolute scale fallback
             food_record["volume_cm3"] = None
@@ -360,6 +430,8 @@ async def detect(
     food_labels = [label.strip() for label in labels.split(",") if label.strip()]
     if not food_labels:
         raise HTTPException(status_code=400, detail="No labels provided.")
+    if any(len(label) > MAX_FOOD_LABEL_LENGTH or not label.isprintable() or "," in label for label in food_labels):
+        raise HTTPException(status_code=400, detail="Food labels contain an invalid value.")
 
     # Parse the scale map JSON string
     parsed_scale_map = {}
@@ -369,8 +441,7 @@ async def detect(
         except json.JSONDecodeError as exc:
             raise HTTPException(status_code=400, detail="Invalid scale_map JSON format.") from exc
 
-        if not isinstance(parsed_scale_map, dict):
-            raise HTTPException(status_code=400, detail="scale_map must be a JSON object.")
+        parsed_scale_map = _validate_scale_map(parsed_scale_map)
 
     try:
         result = await run_in_threadpool(
@@ -388,6 +459,8 @@ async def detect(
             request_id,
         )
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception(
             "Vision inference request failed",
