@@ -101,8 +101,8 @@ def build_nutrition_results(
 
             except Exception:
                 logger.exception(
-                    "Nutrition provider lookup failed",
-                    extra={"event": "nutrition_provider_lookup_failed"},
+                    "Nutrition enrichment failed for a detected food",
+                    extra={"event": "nutrition_enrichment_failed"},
                 )
 
     return nutrition_results

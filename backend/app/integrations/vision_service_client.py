@@ -26,8 +26,8 @@ class VisionServiceClient:
             )
 
         logger.info(
-            "Vision service client initialized",
-            extra={"event": "vision_service_client_initialized"},
+            "Vision service client created",
+            extra={"event": "vision_service_client_created"},
         )
 
     def detect(

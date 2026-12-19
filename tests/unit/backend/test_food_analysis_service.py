@@ -278,6 +278,6 @@ def test_build_nutrition_results_logs_provider_exceptions():
 
     assert result == []
     mock_log_exception.assert_called_once_with(
-        "Nutrition provider lookup failed",
-        extra={"event": "nutrition_provider_lookup_failed"},
+        "Nutrition enrichment failed for a detected food",
+        extra={"event": "nutrition_enrichment_failed"},
     )
