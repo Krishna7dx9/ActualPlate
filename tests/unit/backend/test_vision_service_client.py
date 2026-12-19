@@ -1,41 +1,153 @@
 from unittest.mock import MagicMock, patch
 
-from backend.app.integrations.vision_service_client import VisionServiceClient
+import pytest
+import requests
+
+from backend.app.integrations.vision_service_client import (
+    VisionServiceClient,
+    VisionServiceError,
+)
 
 
-def test_detect_sends_original_filename_and_mime_type(tmp_path):
-    image_path = tmp_path / "meal.png"
+def build_client(monkeypatch):
+    monkeypatch.setenv("VISION_INFERENCE_ENDPOINT", "https://vision.example")
+    monkeypatch.setenv("VISION_API_TOKEN", "test-token")
+    monkeypatch.setenv("VISION_SERVICE_CONNECT_TIMEOUT_SECONDS", "2.5")
+    monkeypatch.setenv("VISION_SERVICE_READ_TIMEOUT_SECONDS", "45")
+    return VisionServiceClient()
+
+
+def test_detect_sends_original_bytes_as_multipart_with_configured_timeout(monkeypatch):
+    client = build_client(monkeypatch)
     image_bytes = b"original-png-content"
-    image_path.write_bytes(image_bytes)
 
     response = MagicMock()
     response.json.return_value = {"foods": []}
 
-    client = VisionServiceClient()
-
-    uploaded_details = {}
-
-    def capture_post(*args, **kwargs):
-        uploaded_file = kwargs["files"]["file"]
-        uploaded_details["filename"] = uploaded_file[0]
-        uploaded_details["content"] = uploaded_file[1].read()
-        uploaded_details["media_type"] = uploaded_file[2]
-        return response
-
     with patch(
         "backend.app.integrations.vision_service_client.requests.post",
-        side_effect=capture_post,
-    ):
+        return_value=response,
+    ) as mock_post:
         result = client.detect(
-            image_path=str(image_path),
+            image_bytes=image_bytes,
             labels=["pizza"],
             media_type="image/png",
+            scale_map={"pizza": {"diameter": 12.0}},
         )
 
     assert result == {"foods": []}
     response.raise_for_status.assert_called_once_with()
-    assert uploaded_details == {
-        "filename": "meal.png",
-        "content": image_bytes,
-        "media_type": "image/png",
+
+    request_kwargs = mock_post.call_args.kwargs
+    assert mock_post.call_args.args == ("https://vision.example/detect",)
+    assert request_kwargs["files"]["file"] == (
+        "upload",
+        image_bytes,
+        "image/png",
+    )
+    assert request_kwargs["data"] == {
+        "labels": "pizza",
+        "debug": "false",
+        "scale_map": '{"pizza": {"diameter": 12.0}}',
     }
+    assert request_kwargs["headers"] == {"x-api-token": "test-token"}
+    assert request_kwargs["timeout"] == (2.5, 45.0)
+
+
+def test_detect_maps_timeout_to_safe_service_error(monkeypatch):
+    client = build_client(monkeypatch)
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        side_effect=requests.Timeout("private endpoint details"),
+    ):
+        with pytest.raises(VisionServiceError, match="timed out") as exc_info:
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert "private endpoint details" not in str(exc_info.value)
+
+
+def test_detect_maps_http_errors_without_exposing_response_body(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.status_code = 502
+    http_error = requests.HTTPError("upstream secret response", response=response)
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+    ) as mock_post:
+        mock_post.return_value.raise_for_status.side_effect = http_error
+
+        with pytest.raises(VisionServiceError, match="unsuccessful response") as exc_info:
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert "upstream secret response" not in str(exc_info.value)
+
+
+def test_detect_maps_connection_errors_to_safe_service_error(monkeypatch):
+    client = build_client(monkeypatch)
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        side_effect=requests.ConnectionError("private endpoint details"),
+    ):
+        with pytest.raises(VisionServiceError, match="Unable to complete") as exc_info:
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert "private endpoint details" not in str(exc_info.value)
+
+
+def test_detect_rejects_invalid_json_response(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.side_effect = ValueError("invalid json")
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="Unable to complete"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def test_detect_rejects_non_object_response(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = ["not", "an", "object"]
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def test_detect_fails_safely_when_endpoint_is_not_configured(monkeypatch):
+    monkeypatch.setenv("VISION_INFERENCE_ENDPOINT", "")
+    monkeypatch.setenv("VISION_API_TOKEN", "test-token")
+    client = VisionServiceClient()
+
+    with pytest.raises(VisionServiceError, match="endpoint is not configured"):
+        client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def test_detect_rejects_empty_image_bytes(monkeypatch):
+    client = build_client(monkeypatch)
+
+    with pytest.raises(ValueError, match="image_bytes"):
+        client.detect(b"", ["pizza"], "image/jpeg")
+
+
+
+def test_detect_rejects_response_missing_foods_collection(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {"unexpected": []}
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")

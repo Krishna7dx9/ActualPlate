@@ -1,4 +1,5 @@
 import ipaddress
+import math
 import os
 from urllib.parse import urlsplit
 
@@ -23,6 +24,30 @@ def get_max_image_upload_bytes() -> int:
         raise ValueError("MAX_IMAGE_UPLOAD_MB must be a positive integer.")
 
     return max_upload_mb * 1024 * 1024
+
+
+def get_vision_service_timeouts() -> tuple[float, float]:
+    """Return positive connection and response timeouts for Vision Service."""
+    timeout_settings = (
+        ("VISION_SERVICE_CONNECT_TIMEOUT_SECONDS", "5"),
+        ("VISION_SERVICE_READ_TIMEOUT_SECONDS", "300"),
+    )
+    timeouts = []
+
+    for setting, default in timeout_settings:
+        raw_value = os.getenv(setting, default)
+
+        try:
+            timeout = float(raw_value)
+        except ValueError as exc:
+            raise ValueError(f"{setting} must be a positive finite number.") from exc
+
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(f"{setting} must be a positive finite number.")
+
+        timeouts.append(timeout)
+
+    return timeouts[0], timeouts[1]
 
 
 def _normalize_origin(value: str) -> str:

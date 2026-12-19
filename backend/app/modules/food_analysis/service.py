@@ -1,39 +1,17 @@
 import logging
-import os
-import tempfile
-from contextlib import contextmanager
-from typing import Iterator
 
-from backend.app.modules.nutrition.providers.fatsecret_client import search_food
-from backend.app.modules.nutrition.formatter import format_nutrition_response
-from backend.app.modules.nutrition.aggregator import aggregate_nutrition
+from starlette.concurrency import run_in_threadpool
+
+from backend.app.integrations.vision_service_client import VisionServiceClient
 from backend.app.modules.food_analysis.providers.food_recognition import detect_food
 from backend.app.modules.food_analysis.types import ValidatedImage
-from backend.app.integrations.vision_service_client import VisionServiceClient
+from backend.app.modules.nutrition.aggregator import aggregate_nutrition
+from backend.app.modules.nutrition.formatter import format_nutrition_response
+from backend.app.modules.nutrition.providers.fatsecret_client import search_food
 
 
 logger = logging.getLogger(__name__)
 vision_service_client = VisionServiceClient()
-
-
-@contextmanager
-def temporary_image(image: ValidatedImage) -> Iterator[str]:
-    """Write a validated image to a temporary file using its real extension."""
-    image_path = None
-
-    try:
-        with tempfile.NamedTemporaryFile(
-            delete=False,
-            suffix=image.extension,
-        ) as temp:
-            temp.write(image.content)
-            image_path = temp.name
-
-        yield image_path
-
-    finally:
-        if image_path and os.path.exists(image_path):
-            os.remove(image_path)
 
 
 def recognize_foods(image: ValidatedImage):
@@ -53,7 +31,7 @@ def build_scale_map(detected_foods: list) -> dict:
 
 
 def detect_geometry(
-    image_path: str,
+    image_bytes: bytes,
     detected_foods: list,
     media_type: str,
 ) -> dict:
@@ -61,7 +39,7 @@ def detect_geometry(
     scale_map = build_scale_map(detected_foods)
 
     return vision_service_client.detect(
-        image_path=image_path,
+        image_bytes=image_bytes,
         labels=[item["search_query"] for item in detected_foods],
         media_type=media_type,
         scale_map=scale_map,
@@ -142,28 +120,29 @@ def build_response(
     }
 
 
-async def process_image(image: ValidatedImage):
-    """Run the complete non-streaming food-analysis use case."""
-    with temporary_image(image) as image_path:
-        detected_foods = recognize_foods(image)
+async def process_image(image: ValidatedImage) -> dict:
+    """Run food analysis without blocking the ASGI event loop."""
+    detected_foods = await run_in_threadpool(recognize_foods, image)
 
-        if not detected_foods:
-            return {"error": "Food not detected"}
+    if not detected_foods:
+        return {"error": "Food not detected"}
 
-        detections = detect_geometry(
-            image_path,
-            detected_foods,
-            image.media_type,
-        )
-        foods_data = detections.get("foods", [])
+    detections = await run_in_threadpool(
+        detect_geometry,
+        image.content,
+        detected_foods,
+        image.media_type,
+    )
+    foods_data = detections.get("foods", [])
 
-        nutrition_results = build_nutrition_results(
-            detected_foods,
-            foods_data,
-        )
+    nutrition_results = await run_in_threadpool(
+        build_nutrition_results,
+        detected_foods,
+        foods_data,
+    )
 
-        return build_response(
-            detected_foods,
-            foods_data,
-            nutrition_results,
-        )
+    return build_response(
+        detected_foods,
+        foods_data,
+        nutrition_results,
+    )

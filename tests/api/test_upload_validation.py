@@ -1,4 +1,6 @@
+import asyncio
 from io import BytesIO
+import threading
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -8,6 +10,7 @@ from PIL import Image
 from backend.app.config import get_max_image_upload_bytes
 from backend.app.main import create_app
 from backend.app.modules.food_analysis.types import ValidatedImage
+from backend.app.modules.food_analysis.validation import validate_image_upload
 
 
 client = TestClient(create_app(cors_origins=[]))
@@ -144,7 +147,7 @@ def test_stream_upload_passes_original_png_to_stream_processor():
     image_bytes = make_image("PNG")
 
     async def events():
-        yield "data: complete\\n\\n"
+        yield "data: complete\n\n"
 
     with patch(
         "backend.app.modules.food_analysis.router.streaming.process_image_stream",
@@ -160,3 +163,34 @@ def test_stream_upload_passes_original_png_to_stream_processor():
     assert validated_image.content == image_bytes
     assert validated_image.media_type == "image/png"
     assert validated_image.extension == ".png"
+
+
+
+def test_image_content_validation_runs_outside_the_async_event_loop():
+    from backend.app.modules.food_analysis.validation import _validate_image_content
+
+    image_bytes = make_image("PNG")
+    event_loop_thread = threading.get_ident()
+    validation_threads = []
+
+    class UploadedImage:
+        size = len(image_bytes)
+        content_type = "image/png"
+
+        async def read(self, size):
+            return image_bytes
+
+    def capture_validation_thread(content, media_type):
+        validation_threads.append(threading.get_ident())
+        return _validate_image_content(content, media_type)
+
+    with patch(
+        "backend.app.modules.food_analysis.validation._validate_image_content",
+        side_effect=capture_validation_thread,
+    ):
+        validated = asyncio.run(validate_image_upload(UploadedImage()))
+
+    assert validated.content == image_bytes
+    assert validated.media_type == "image/png"
+    assert validation_threads
+    assert validation_threads[0] != event_loop_thread

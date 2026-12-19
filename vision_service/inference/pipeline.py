@@ -17,9 +17,10 @@ No HTTP, no FastAPI, no request handling. That is api.py's job.
 
 from __future__ import annotations
 
-import os
 import base64
+import os
 from dataclasses import dataclass, field
+from io import BytesIO
 
 import cv2
 import numpy as np
@@ -168,7 +169,7 @@ def _visualize_depth(depth_map) -> None:
 
 
 def detect_and_measure(
-    image_path: str,
+    image_bytes: bytes,
     labels: list[str],
     focal_px_override: float | None = None,
 ) -> InferenceResult:
@@ -182,7 +183,9 @@ def detect_and_measure(
     sam2_predictor = get_sam2_predictor()
     moge_model = get_moge()
 
-    image = Image.open(image_path).convert("RGB")
+    with Image.open(BytesIO(image_bytes)) as uploaded_image:
+        image = uploaded_image.convert("RGB")
+
     image_np = np.asarray(image).copy()
 
     # --- Grounding DINO: image + text -> boxes + labels + scores.

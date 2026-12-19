@@ -1,5 +1,4 @@
 import asyncio
-from pathlib import Path
 from unittest.mock import call, patch
 
 from backend.app.modules.food_analysis import service
@@ -60,12 +59,13 @@ def test_detect_geometry_sends_scale_map_and_labels():
         "detect",
         return_value=expected_response,
     ) as mock_detect:
-        result = service.detect_geometry("food.png", detected_foods, "image/png")
+        image_bytes = b"original-png-bytes"
+        result = service.detect_geometry(image_bytes, detected_foods, "image/png")
 
     assert result == expected_response
 
     mock_detect.assert_called_once_with(
-        image_path="food.png",
+        image_bytes=b"original-png-bytes",
         labels=["pizza", "fries"],
         media_type="image/png",
         scale_map={
@@ -202,23 +202,6 @@ def test_build_response_removes_masks_without_mutating_source():
     assert foods_data[0]["mask_b64"] == "large-mask"
 
 
-def test_temporary_image_is_removed_after_context():
-    image = ValidatedImage(
-        content=b"test-image-data",
-        media_type="image/png",
-        extension=".png",
-    )
-
-    with service.temporary_image(image) as image_path:
-        path = Path(image_path)
-
-        assert path.is_file()
-        assert path.suffix == ".png"
-        assert path.read_bytes() == image.content
-
-    assert not path.exists()
-
-
 def test_process_image_returns_error_when_no_food_is_detected():
     with (
         patch.object(service, "recognize_foods", return_value=[]),
@@ -230,24 +213,40 @@ def test_process_image_returns_error_when_no_food_is_detected():
     mock_geometry.assert_not_called()
 
 
-def test_process_image_uses_shared_analysis_operations():
+def test_process_image_uses_image_bytes_and_offloads_blocking_operations():
+    import threading
+
+    image = ValidatedImage(
+        content=b"original-png-bytes",
+        media_type="image/png",
+        extension=".png",
+    )
     detected_foods = [{"search_query": "pizza"}]
     foods_data = [{"label": "pizza", "volume_cm3": 100.0}]
-    observed_paths = []
+    event_loop_thread = threading.get_ident()
+    worker_threads = []
 
-    def fake_detect_geometry(image_path, foods, media_type):
-        assert Path(image_path).is_file()
-        observed_paths.append(image_path)
+    def fake_recognize_foods(validated_image):
+        worker_threads.append(threading.get_ident())
+        assert validated_image is image
+        return detected_foods
+
+    def fake_detect_geometry(image_bytes, foods, media_type):
+        worker_threads.append(threading.get_ident())
+        assert image_bytes == image.content
         assert foods == detected_foods
-        assert media_type == "image/png"
-        assert Path(image_path).suffix == ".png"
+        assert media_type == image.media_type
         return {"foods": foods_data}
+
+    def fake_nutrition_results(foods, geometry):
+        worker_threads.append(threading.get_ident())
+        return [{"calories": 300}]
 
     with (
         patch.object(
             service,
             "recognize_foods",
-            return_value=detected_foods,
+            side_effect=fake_recognize_foods,
         ),
         patch.object(
             service,
@@ -257,7 +256,7 @@ def test_process_image_uses_shared_analysis_operations():
         patch.object(
             service,
             "build_nutrition_results",
-            return_value=[{"calories": 300}],
+            side_effect=fake_nutrition_results,
         ),
         patch.object(
             service,
@@ -265,15 +264,14 @@ def test_process_image_uses_shared_analysis_operations():
             return_value={"calories": 300},
         ),
     ):
-        result = asyncio.run(service.process_image(ValidatedImage(b"fake-image-data", "image/png", ".png")))
+        result = asyncio.run(service.process_image(image))
 
     assert result["geometry"] == foods_data
     assert result["vlm_output"] == detected_foods
     assert result["foods"] == [{"calories": 300}]
     assert result["total_detected"] == 1
-    assert len(observed_paths) == 1
-    assert not Path(observed_paths[0]).exists()
-
+    assert worker_threads
+    assert all(thread_id != event_loop_thread for thread_id in worker_threads)
 
 
 def test_build_nutrition_results_logs_provider_exceptions():
