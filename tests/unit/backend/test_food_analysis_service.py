@@ -74,6 +74,7 @@ def test_detect_geometry_sends_scale_map_and_labels():
             "pizza": {"thickness": 2.0, "diameter": 20.0},
             "fries": {"thickness": 0.5, "diameter": 8.0},
         },
+        validate_mask_payloads=True,
     )
 
 

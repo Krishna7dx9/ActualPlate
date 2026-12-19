@@ -2,7 +2,9 @@ import base64
 import json
 from unittest.mock import patch
 
+import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
@@ -41,7 +43,10 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
 
     with (
         patch("backend.app.modules.food_analysis.service.recognize_foods", return_value=detected_foods),
-        patch("backend.app.modules.food_analysis.service.detect_geometry", return_value={"foods": foods_data, "depth_b64": "fake-depth"}),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            return_value={"foods": foods_data, "depth_b64": "fake-depth"},
+        ) as mock_detect_geometry,
         patch("backend.app.modules.food_analysis.service.build_nutrition_results", return_value=[]),
         patch("backend.app.modules.food_analysis.service.aggregate_nutrition", return_value={}),
         patch(
@@ -59,6 +64,7 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["access-control-allow-origin"] == TEST_ALLOWED_ORIGIN
+    assert mock_detect_geometry.call_args.kwargs["validate_mask_payloads"] is False
 
     events = parse_sse_events(response.text)
 
@@ -144,3 +150,112 @@ def test_stream_upload_reports_safe_vision_service_failure(valid_image_bytes):
     assert events[-1]["status"] == "error"
     assert "temporarily unavailable" in events[-1]["message"]
     assert "private endpoint details" not in response.text
+
+
+
+def test_build_previews_skips_invalid_masks_and_keeps_valid_masks():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    image_array = np.zeros((8, 8, 3), dtype=np.uint8)
+    mask_array = np.full((8, 8), 255, dtype=np.uint8)
+    encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
+    foods_data = [
+        {"mask_b64": "not-base64!"},
+        {"mask_b64": base64.b64encode(b"not-an-image").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"valid-mask").decode("ascii")},
+    ]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+            side_effect=[image_array, None, mask_array],
+        ) as mock_imdecode,
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imencode",
+            return_value=(True, encoded_preview),
+        ) as mock_imencode,
+    ):
+        detection_preview, segmentation_preview = _build_previews(
+            b"encoded-image",
+            foods_data,
+        )
+
+    assert mock_imdecode.call_count == 3
+    assert mock_imencode.call_count == 2
+    assert base64.b64decode(detection_preview) == b"preview"
+    assert base64.b64decode(segmentation_preview) == b"preview"
+
+
+def test_build_previews_rejects_undecodable_source_image():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+        return_value=None,
+    ):
+        with pytest.raises(ValueError, match="could not be decoded"):
+            _build_previews(b"invalid-image", [])
+
+
+@pytest.mark.parametrize(
+    "encode_result",
+    [
+        (False, np.array([1], dtype=np.uint8)),
+        (True, None),
+        (True, np.array([], dtype=np.uint8)),
+    ],
+)
+def test_encode_jpeg_rejects_failed_or_empty_encoder_output(encode_result):
+    from backend.app.modules.food_analysis.streaming import _encode_jpeg
+
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imencode",
+        return_value=encode_result,
+    ):
+        with pytest.raises(ValueError, match="Unable to encode image preview"):
+            _encode_jpeg(np.zeros((2, 2, 3), dtype=np.uint8))
+
+def test_decode_preview_mask_skips_opencv_decode_errors():
+    from backend.app.modules.food_analysis.streaming import _decode_preview_mask
+
+    valid_base64 = base64.b64encode(b"encoded-mask").decode("ascii")
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+        side_effect=cv2.error("decode failed"),
+    ):
+        assert _decode_preview_mask(valid_base64) is None
+
+
+def test_build_previews_skips_resize_failure_and_processes_later_masks():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    image_array = np.zeros((8, 8, 3), dtype=np.uint8)
+    small_mask = np.full((4, 4), 255, dtype=np.uint8)
+    full_mask = np.full((8, 8), 255, dtype=np.uint8)
+    encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
+    foods_data = [
+        {"mask_b64": base64.b64encode(b"small-mask").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"full-mask").decode("ascii")},
+    ]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+            side_effect=[image_array, small_mask, full_mask],
+        ),
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.resize",
+            side_effect=cv2.error("resize failed"),
+        ) as mock_resize,
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imencode",
+            return_value=(True, encoded_preview),
+        ) as mock_imencode,
+    ):
+        _build_previews(b"encoded-image", foods_data)
+
+    mock_resize.assert_called_once()
+    assert mock_imencode.call_count == 2
+    detection_preview = mock_imencode.call_args_list[0].args[1]
+    segmentation_preview = mock_imencode.call_args_list[1].args[1]
+    assert not np.array_equal(detection_preview, segmentation_preview)

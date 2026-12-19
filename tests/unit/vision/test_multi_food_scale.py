@@ -184,3 +184,31 @@ def test_api_keeps_gemma_scale_in_volume_calculation(mock_inference_result):
     assert food["volume_cm3"] > 0
     assert food["scale_factor_applied"] == pytest.approx(0.1)
     assert food["mask_b64"] == "Ym9ndXM="
+
+
+
+@pytest.mark.parametrize(
+    "encode_result",
+    [
+        (False, np.array([1], dtype=np.uint8)),
+        (True, None),
+        (True, np.array([], dtype=np.uint8)),
+    ],
+)
+def test_api_rejects_failed_or_empty_depth_preview_encoding(
+    mock_inference_result,
+    encode_result,
+):
+    from vision_service.api import _build_detection_response
+
+    with patch(
+        "vision_service.api.cv2.imencode",
+        return_value=encode_result,
+    ):
+        with pytest.raises(RuntimeError, match="Unable to encode depth preview"):
+            _build_detection_response(
+                mock_inference_result,
+                {},
+                False,
+                "test-request",
+            )
