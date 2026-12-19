@@ -61,6 +61,24 @@ def test_invalid_incoming_request_id_is_replaced():
     assert len(response.headers["x-request-id"]) == 32
 
 
+def test_cors_preflight_also_receives_a_request_id():
+    client = TestClient(create_app(cors_origins=[ALLOWED_ORIGIN]))
+
+    response = client.options(
+        "/upload-image",
+        headers={
+            "Origin": ALLOWED_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-request-id",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["x-request-id"]
+    assert len(response.headers["x-request-id"]) == 32
+    assert "x-request-id" in response.headers["access-control-allow-headers"].lower()
+
+
 def test_request_completion_log_contains_request_id_and_duration():
     capture_handler = RecordCaptureHandler()
     middleware_logger = logging.getLogger(

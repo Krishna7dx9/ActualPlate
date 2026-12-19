@@ -71,16 +71,18 @@ def create_app(cors_origins: list[str] | None = None):
         cors_origins if cors_origins is not None else get_cors_allowed_origins()
     )
 
-    # Keep CORS outermost so it also applies to server-error responses.
-    # Request IDs are readable by browser clients and accepted from trusted callers.
-    return CORSMiddleware(
-        app=RequestObservabilityMiddleware(fastapi_app),
+    cors_app = CORSMiddleware(
+        app=fastapi_app,
         allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
+
+    # CORS wraps FastAPI for error responses; request middleware wraps CORS too,
+    # so preflight requests also receive request IDs and duration logs.
+    return RequestObservabilityMiddleware(app=cors_app)
 
 
 app = create_app()
