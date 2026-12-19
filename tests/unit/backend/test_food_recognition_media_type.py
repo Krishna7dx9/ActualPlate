@@ -27,7 +27,7 @@ def test_detect_food_uses_verified_media_type_in_data_uri():
 
 
 
-def test_validate_items_rejects_missing_or_invalid_physical_estimates():
+def test_validate_items_preserves_food_without_fabricated_scale_estimates():
     items = [
         {
             "search_query": "pizza",
@@ -48,7 +48,18 @@ def test_validate_items_rejects_missing_or_invalid_physical_estimates():
         },
     ]
 
-    assert _validate_items(items) == []
+    result = _validate_items(items)
+
+    assert [item["search_query"] for item in result] == [
+        "pizza",
+        "fries",
+        "burger",
+    ]
+    assert result[0]["estimated_diameter_cm"] == 20.0
+    assert result[0]["estimated_thickness_cm"] is None
+    assert result[1]["estimated_thickness_cm"] is None
+    assert result[2]["estimated_diameter_cm"] is None
+    assert all(item["density_g_cm3"] > 0 for item in result)
 
 
 def test_detect_food_maps_provider_errors_to_safe_exception():
