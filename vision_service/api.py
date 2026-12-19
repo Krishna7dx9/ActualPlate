@@ -43,6 +43,7 @@ import logging
 import os
 import threading
 import uuid
+import warnings
 
 import cv2
 import numpy as np
@@ -279,23 +280,31 @@ def _validate_uploaded_image(
 ) -> None:
     """Validate worker requests independently of the backend upload validator."""
     try:
-        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
-            actual_media_type = _SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
-            if actual_media_type != declared_media_type:
-                raise HTTPException(
-                    status_code=415,
-                    detail="Image content does not match the declared media type.",
-                )
-            if getattr(uploaded_image, "n_frames", 1) != 1:
-                raise HTTPException(
-                    status_code=415,
-                    detail="Animated images are not supported.",
-                )
-            uploaded_image.verify()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+
+            with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+                actual_media_type = _SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
+                if actual_media_type != declared_media_type:
+                    raise HTTPException(
+                        status_code=415,
+                        detail="Image content does not match the declared media type.",
+                    )
+                if getattr(uploaded_image, "n_frames", 1) != 1:
+                    raise HTTPException(
+                        status_code=415,
+                        detail="Animated images are not supported.",
+                    )
+                uploaded_image.verify()
+
+            # verify() checks structure; load() forces a complete pixel decode.
+            with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+                uploaded_image.load()
     except HTTPException:
         raise
     except (
         Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
         UnidentifiedImageError,
         OSError,
         SyntaxError,
