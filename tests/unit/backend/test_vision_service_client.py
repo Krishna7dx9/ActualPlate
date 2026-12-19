@@ -137,3 +137,17 @@ def test_detect_rejects_empty_image_bytes(monkeypatch):
 
     with pytest.raises(ValueError, match="image_bytes"):
         client.detect(b"", ["pizza"], "image/jpeg")
+
+
+
+def test_detect_rejects_response_missing_foods_collection(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {"unexpected": []}
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
