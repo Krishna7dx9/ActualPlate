@@ -14,7 +14,7 @@ def test_single_food(mock_detect_food, mock_requests_post, valid_image_bytes):
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.return_value = {
-        "foods": [{"label": "pizza", "volume_cm3": 250.0, "bbox": [10, 10, 100, 100], "mask_b64": "fake"}],
+        "foods": [{"label": "pizza", "volume_cm3": 250.0, "volume_status": "valid", "bbox": [10, 10, 100, 100], "mask_b64": "fake"}],
         "image_width": 100, "image_height": 100, "focal_length_px": 50, "depth_unit": "meters", "depth_b64": "fake"
     }
     mock_requests_post.return_value = mock_response

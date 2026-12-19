@@ -21,8 +21,8 @@ def test_regression_multi_food_scale_mapping(mock_detect_food, mock_requests_pos
     mock_response.status_code = 200
     mock_response.json.return_value = {
         "foods": [
-            {"label": "burger", "volume_cm3": 250.0, "bbox": [0, 0, 100, 100], "mask_b64": "fake"},
-            {"label": "fries", "volume_cm3": 50.0, "bbox": [100, 100, 200, 200], "mask_b64": "fake"}
+            {"label": "burger", "volume_cm3": 250.0, "volume_status": "valid", "bbox": [0, 0, 100, 100], "mask_b64": "fake"},
+            {"label": "fries", "volume_cm3": 50.0, "volume_status": "valid", "bbox": [100, 100, 200, 200], "mask_b64": "fake"}
         ],
         "image_width": 300, "image_height": 300, "focal_length_px": 50, "depth_unit": "meters", "depth_b64": "fake"
     }
