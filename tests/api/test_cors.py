@@ -1,6 +1,7 @@
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
 
 from backend.app.main import create_app, get_cors_allowed_origins
 
@@ -8,13 +9,16 @@ from backend.app.main import create_app, get_cors_allowed_origins
 ALLOWED_ORIGIN = "https://frontend.example"
 
 
-def test_cors_origins_default_to_local_development(monkeypatch):
+def test_cors_origins_are_empty_when_environment_variable_is_unset(monkeypatch):
     monkeypatch.delenv("BACKEND_CORS_ORIGINS", raising=False)
 
-    assert get_cors_allowed_origins() == [
-        "http://localhost:3000",
-        "http://localhost:5173",
-    ]
+    assert get_cors_allowed_origins() == []
+
+
+def test_cors_origins_are_empty_when_environment_variable_is_blank(monkeypatch):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", "  ,  ")
+
+    assert get_cors_allowed_origins() == []
 
 
 def test_cors_origins_are_parsed_and_deduplicated(monkeypatch):
@@ -33,6 +37,13 @@ def test_cors_origins_reject_paths_and_non_http_schemes(monkeypatch):
     monkeypatch.setenv("BACKEND_CORS_ORIGINS", "https://frontend.example/app")
 
     with pytest.raises(ValueError, match="HTTP\\(S\\) origins"):
+        get_cors_allowed_origins()
+
+
+def test_cors_origins_reject_wildcard(monkeypatch):
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", "*")
+
+    with pytest.raises(ValueError, match="wildcard origins are not allowed"):
         get_cors_allowed_origins()
 
 
@@ -60,6 +71,22 @@ def test_cors_preflight_rejects_unconfigured_origin():
         "/upload-image",
         headers={
             "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_preflight_rejects_all_origins_when_not_configured(monkeypatch):
+    monkeypatch.delenv("BACKEND_CORS_ORIGINS", raising=False)
+    client = TestClient(create_app())
+
+    response = client.options(
+        "/upload-image",
+        headers={
+            "Origin": ALLOWED_ORIGIN,
             "Access-Control-Request-Method": "POST",
         },
     )

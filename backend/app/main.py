@@ -9,18 +9,12 @@ from backend.app.modules.food_analysis.router import router as upload_router
 from backend.app.modules.nutrition.router import router as nutrition_router
 
 
-DEFAULT_CORS_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:5173",
-]
-
-
 def get_cors_allowed_origins() -> list[str]:
-    """Load exact browser origins from BACKEND_CORS_ORIGINS."""
+    """Return explicitly configured browser origins; an empty setting allows none."""
     configured_origins = os.getenv("BACKEND_CORS_ORIGINS")
 
     if configured_origins is None or not configured_origins.strip():
-        return DEFAULT_CORS_ORIGINS.copy()
+        return []
 
     allowed_origins = []
     for value in configured_origins.split(","):
@@ -28,25 +22,44 @@ def get_cors_allowed_origins() -> list[str]:
         if not origin:
             continue
 
-        if origin != "*":
+        try:
             parsed_origin = urlsplit(origin)
-            if (
-                parsed_origin.scheme not in {"http", "https"}
-                or not parsed_origin.netloc
-                or parsed_origin.path
-                or parsed_origin.query
-                or parsed_origin.fragment
-            ):
-                raise ValueError(
-                    "BACKEND_CORS_ORIGINS must contain comma-separated HTTP(S) origins "
-                    "without paths, query strings, or fragments."
-                )
+            port = parsed_origin.port
+        except ValueError as exc:
+            raise ValueError(
+                "BACKEND_CORS_ORIGINS must contain valid HTTP(S) origins "
+                "without credentials, paths, query strings, or fragments."
+            ) from exc
 
-        if origin not in allowed_origins:
-            allowed_origins.append(origin)
+        if (
+            origin == "*"
+            or any(character.isspace() for character in origin)
+            or parsed_origin.scheme.lower() not in {"http", "https"}
+            or not parsed_origin.hostname
+            or parsed_origin.username is not None
+            or parsed_origin.password is not None
+            or parsed_origin.path
+            or parsed_origin.query
+            or parsed_origin.fragment
+        ):
+            raise ValueError(
+                "BACKEND_CORS_ORIGINS must contain explicit HTTP(S) origins "
+                "without credentials, paths, query strings, or fragments; "
+                "wildcard origins are not allowed."
+            )
 
-    if not allowed_origins:
-        raise ValueError("BACKEND_CORS_ORIGINS must contain at least one valid origin.")
+        scheme = parsed_origin.scheme.lower()
+        hostname = parsed_origin.hostname.lower()
+        if ":" in hostname:
+            hostname = f"[{hostname}]"
+
+        default_port = 80 if scheme == "http" else 443
+        if port is not None and port != default_port:
+            hostname = f"{hostname}:{port}"
+
+        normalized_origin = f"{scheme}://{hostname}"
+        if normalized_origin not in allowed_origins:
+            allowed_origins.append(normalized_origin)
 
     return allowed_origins
 

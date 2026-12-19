@@ -5,9 +5,9 @@ import json
 import numpy as np
 from fastapi.testclient import TestClient
 
-from backend.app.main import app
+from backend.app.main import create_app
 
-client = TestClient(app)
+client = TestClient(create_app(cors_origins=["http://localhost:3000"]))
 
 
 def parse_sse_events(response_text):
