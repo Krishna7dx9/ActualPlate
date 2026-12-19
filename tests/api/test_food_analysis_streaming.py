@@ -44,8 +44,10 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
         patch("backend.app.modules.food_analysis.service.detect_geometry", return_value={"foods": foods_data, "depth_b64": "fake-depth"}),
         patch("backend.app.modules.food_analysis.service.build_nutrition_results", return_value=[]),
         patch("backend.app.modules.food_analysis.service.aggregate_nutrition", return_value={}),
-        patch("backend.app.modules.food_analysis.streaming.cv2.imread", return_value=image_array),
-        patch("backend.app.modules.food_analysis.streaming.cv2.imdecode", return_value=mask_array),
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+            side_effect=[image_array, mask_array],
+        ),
         patch("backend.app.modules.food_analysis.streaming.cv2.imencode", return_value=(True, encoded_preview)),
     ):
         response = client.post(
@@ -92,3 +94,53 @@ def test_stream_upload_stops_when_no_food_is_detected(valid_image_bytes):
     assert [event["status"] for event in events] == ["running", "done"]
     assert all(event["step"] == "gemma" for event in events)
     mock_geometry.assert_not_called()
+
+
+
+def test_stream_upload_reports_safe_food_recognition_failure(valid_image_bytes):
+    from backend.app.modules.food_analysis.providers.food_recognition import (
+        FoodRecognitionError,
+    )
+
+    with patch(
+        "backend.app.modules.food_analysis.service.recognize_foods",
+        side_effect=FoodRecognitionError("private provider details"),
+    ):
+        response = client.post(
+            "/upload-image-stream",
+            files={"file": ("meal.jpg", valid_image_bytes, "image/jpeg")},
+        )
+
+    events = parse_sse_events(response.text)
+    assert response.status_code == 200
+    assert events[-1]["step"] == "gemma"
+    assert events[-1]["status"] == "error"
+    assert "temporarily unavailable" in events[-1]["message"]
+    assert "private provider details" not in response.text
+
+
+def test_stream_upload_reports_safe_vision_service_failure(valid_image_bytes):
+    from backend.app.integrations.vision_service_client import VisionServiceError
+
+    detected_foods = [{"search_query": "pizza"}]
+    with (
+        patch(
+            "backend.app.modules.food_analysis.service.recognize_foods",
+            return_value=detected_foods,
+        ),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            side_effect=VisionServiceError("private endpoint details"),
+        ),
+    ):
+        response = client.post(
+            "/upload-image-stream",
+            files={"file": ("meal.jpg", valid_image_bytes, "image/jpeg")},
+        )
+
+    events = parse_sse_events(response.text)
+    assert response.status_code == 200
+    assert events[-1]["step"] == "dino"
+    assert events[-1]["status"] == "error"
+    assert "temporarily unavailable" in events[-1]["message"]
+    assert "private endpoint details" not in response.text
