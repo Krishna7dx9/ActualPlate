@@ -5,11 +5,11 @@ import cv2
 import numpy as np
 
 from backend.app.modules.food_analysis import service
+from backend.app.modules.food_analysis.types import ValidatedImage
 
 
-async def process_image_stream(file):
+async def process_image_stream(image: ValidatedImage):
     """Stream progress events while using the shared analysis operations."""
-    image = await file.read()
 
     with service.temporary_image(image) as image_path:
 
@@ -24,7 +24,7 @@ async def process_image_stream(file):
 
         yield f"data: {json.dumps({'step': 'dino', 'status': 'running', 'message': 'Running DINO, SAM2, and 3D Math...'})}\n\n"
 
-        detections = service.detect_geometry(image_path, detected_foods)
+        detections = service.detect_geometry(image_path, detected_foods, image.media_type)
         foods_data = detections.get("foods", [])
 
         img_array = cv2.imread(image_path)

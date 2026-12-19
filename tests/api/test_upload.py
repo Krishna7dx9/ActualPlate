@@ -6,7 +6,7 @@ client = TestClient(app)
 
 @patch("requests.post")
 @patch("backend.app.modules.food_analysis.service.detect_food")
-def test_single_food(mock_detect_food, mock_requests_post):
+def test_single_food(mock_detect_food, mock_requests_post, valid_image_bytes):
     mock_detect_food.return_value = [
         {"search_query": "pizza", "density_g_cm3": 1.0, "estimated_thickness_cm": 2.0, "estimated_diameter_cm": 10.0}
     ]
@@ -21,7 +21,7 @@ def test_single_food(mock_detect_food, mock_requests_post):
 
     response = client.post(
         "/upload-image",
-        files={"file": ("pizza.jpg", b"fake", "image/jpeg")}
+        files={"file": ("pizza.jpg", valid_image_bytes, "image/jpeg")}
     )
     assert response.status_code == 200
 
@@ -31,5 +31,5 @@ def test_invalid_file():
         "/upload-image",
         files={"file": ("doc.pdf", b"fake", "application/pdf")}
     )
-    assert response.status_code == 400
-    assert response.json() == {"error": "Only image files allowed"}
+    assert response.status_code == 415
+    assert response.json() == {"detail": "Unsupported image media type"}

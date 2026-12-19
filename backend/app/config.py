@@ -10,6 +10,21 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def get_max_image_upload_bytes() -> int:
+    """Return the configured maximum image upload size in bytes."""
+    raw_value = os.getenv("MAX_IMAGE_UPLOAD_MB", "10")
+
+    try:
+        max_upload_mb = int(raw_value)
+    except ValueError as exc:
+        raise ValueError("MAX_IMAGE_UPLOAD_MB must be a positive integer.") from exc
+
+    if max_upload_mb <= 0:
+        raise ValueError("MAX_IMAGE_UPLOAD_MB must be a positive integer.")
+
+    return max_upload_mb * 1024 * 1024
+
+
 def _normalize_origin(value: str) -> str:
     """Validate and normalize one HTTP(S) origin."""
     if any(character.isspace() for character in value) or any(

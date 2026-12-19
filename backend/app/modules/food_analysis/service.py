@@ -4,12 +4,11 @@ import tempfile
 from contextlib import contextmanager
 from typing import Iterator
 
-from fastapi import UploadFile
-
 from backend.app.modules.nutrition.providers.fatsecret_client import search_food
 from backend.app.modules.nutrition.formatter import format_nutrition_response
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
 from backend.app.modules.food_analysis.providers.food_recognition import detect_food
+from backend.app.modules.food_analysis.types import ValidatedImage
 from backend.app.integrations.vision_service_client import VisionServiceClient
 
 
@@ -18,13 +17,16 @@ vision_service_client = VisionServiceClient()
 
 
 @contextmanager
-def temporary_image(image: bytes) -> Iterator[str]:
-    """Create a temporary image file and guarantee its cleanup."""
+def temporary_image(image: ValidatedImage) -> Iterator[str]:
+    """Write a validated image to a temporary file using its real extension."""
     image_path = None
 
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as temp:
-            temp.write(image)
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            suffix=image.extension,
+        ) as temp:
+            temp.write(image.content)
             image_path = temp.name
 
         yield image_path
@@ -34,9 +36,9 @@ def temporary_image(image: bytes) -> Iterator[str]:
             os.remove(image_path)
 
 
-def recognize_foods(image: bytes):
+def recognize_foods(image: ValidatedImage):
     """Identify food items using the food recognition integration."""
-    return detect_food(image)
+    return detect_food(image.content, media_type=image.media_type)
 
 
 def build_scale_map(detected_foods: list) -> dict:
@@ -50,13 +52,18 @@ def build_scale_map(detected_foods: list) -> dict:
     }
 
 
-def detect_geometry(image_path: str, detected_foods: list) -> dict:
+def detect_geometry(
+    image_path: str,
+    detected_foods: list,
+    media_type: str,
+) -> dict:
     """Request detection, segmentation, depth and volume from Vision Service."""
     scale_map = build_scale_map(detected_foods)
 
     return vision_service_client.detect(
         image_path=image_path,
         labels=[item["search_query"] for item in detected_foods],
+        media_type=media_type,
         scale_map=scale_map,
     )
 
@@ -135,17 +142,19 @@ def build_response(
     }
 
 
-async def process_image(file: UploadFile):
+async def process_image(image: ValidatedImage):
     """Run the complete non-streaming food-analysis use case."""
-    image = await file.read()
-
     with temporary_image(image) as image_path:
         detected_foods = recognize_foods(image)
 
         if not detected_foods:
             return {"error": "Food not detected"}
 
-        detections = detect_geometry(image_path, detected_foods)
+        detections = detect_geometry(
+            image_path,
+            detected_foods,
+            image.media_type,
+        )
         foods_data = detections.get("foods", [])
 
         nutrition_results = build_nutrition_results(

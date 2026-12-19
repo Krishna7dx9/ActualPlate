@@ -54,7 +54,7 @@ def _validate_items(items) -> list:
         })
     return valid
 
-def detect_food(image_bytes: bytes) -> list:
+def detect_food(image_bytes: bytes, media_type: str = "image/jpeg") -> list:
     image_base64 = base64.b64encode(image_bytes).decode("utf-8")
     
     response = client.chat.completions.create(
@@ -65,7 +65,7 @@ def detect_food(image_bytes: bytes) -> list:
                 "role": "user",
                 "content": [
                     {"type": "text", "text": SYSTEM_PROMPT},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}},
+                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{image_base64}"}},
                 ],
             }
         ],
