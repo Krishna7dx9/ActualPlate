@@ -1,10 +1,10 @@
 import base64
 import json
-
-import pytest
 from unittest.mock import patch
 
+import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
@@ -210,3 +210,48 @@ def test_encode_jpeg_rejects_failed_or_empty_encoder_output(encode_result):
     ):
         with pytest.raises(ValueError, match="Unable to encode image preview"):
             _encode_jpeg(np.zeros((2, 2, 3), dtype=np.uint8))
+
+def test_decode_preview_mask_skips_opencv_decode_errors():
+    from backend.app.modules.food_analysis.streaming import _decode_preview_mask
+
+    valid_base64 = base64.b64encode(b"encoded-mask").decode("ascii")
+    with patch(
+        "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+        side_effect=cv2.error("decode failed"),
+    ):
+        assert _decode_preview_mask(valid_base64) is None
+
+
+def test_build_previews_skips_resize_failure_and_processes_later_masks():
+    from backend.app.modules.food_analysis.streaming import _build_previews
+
+    image_array = np.zeros((8, 8, 3), dtype=np.uint8)
+    small_mask = np.full((4, 4), 255, dtype=np.uint8)
+    full_mask = np.full((8, 8), 255, dtype=np.uint8)
+    encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
+    foods_data = [
+        {"mask_b64": base64.b64encode(b"small-mask").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"full-mask").decode("ascii")},
+    ]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imdecode",
+            side_effect=[image_array, small_mask, full_mask],
+        ),
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.resize",
+            side_effect=cv2.error("resize failed"),
+        ) as mock_resize,
+        patch(
+            "backend.app.modules.food_analysis.streaming.cv2.imencode",
+            return_value=(True, encoded_preview),
+        ) as mock_imencode,
+    ):
+        _build_previews(b"encoded-image", foods_data)
+
+    mock_resize.assert_called_once()
+    assert mock_imencode.call_count == 2
+    detection_preview = mock_imencode.call_args_list[0].args[1]
+    segmentation_preview = mock_imencode.call_args_list[1].args[1]
+    assert not np.array_equal(detection_preview, segmentation_preview)
