@@ -165,6 +165,19 @@ def test_calculate_food_volume_marks_invalid_or_incompatible_bounding_boxes_unre
     assert result["volume_status"] == "unreliable"
 
 
+def test_calculate_food_volume_rejects_box_that_does_not_overlap_food_mask():
+    depth, mask = _valid_inputs()
+    mask[:] = False
+    mask[1, 1] = True
+    mask[1, 0] = True
+
+    result = _calculate(depth, mask, bbox=(0, 0, 1, 1))
+
+    assert result["volume_cm3"] is None
+    assert result["volume_status"] == "unreliable"
+    assert "does not overlap" in result["volume_error"]
+
+
 def test_calculate_food_volume_returns_unreliable_when_depth_has_no_variation():
     depth = np.full((2, 2), 1.0, dtype=np.float32)
     mask = np.ones((2, 2), dtype=bool)
