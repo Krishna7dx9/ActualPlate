@@ -42,11 +42,10 @@ Supported multipart fields:
 - `labels`: comma-delimited, non-blank, unique food labels.
 - `include_arrays`: optional boolean.
 - `debug`: optional boolean.
-- `focal_px`: optional positive finite number.
 - `scale_map`: optional JSON object keyed by food label.
 
-Unknown fields and repeated scalar fields are rejected. Invalid form types,
-including a non-numeric focal override, return a 4xx response.
+Unknown fields and repeated scalar fields are rejected. The legacy `focal_px`
+field is no longer part of this API and is rejected as an unsupported field.
 
 Each `scale_map` entry accepts only `diameter` and `thickness`. Supplied
 measurements must be positive finite numbers. Missing or explicit null
