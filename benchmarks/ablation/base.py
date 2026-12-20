@@ -17,7 +17,7 @@ import numpy as np
 @dataclass
 class Item:
     """
-    One food item, prepared for the ablation harness.
+    One food item from a dataset adapter.
 
     Not every dataset provides every field. A field set to None
     means the dataset does not supply it; variants that need it
@@ -46,17 +46,15 @@ class Adapter(ABC):
     """
     Abstract base class for a dataset adapter.
 
-    A subclass knows how to read one specific dataset from disk
-    and return a uniform list of Item objects. The harness does
-    not import any dataset-specific code.
+    A subclass reads one dataset from disk and returns a uniform
+    list of Item records to standalone diagnostics.
     """
 
     @property
     @abstractmethod
     def name(self) -> str:
         """
-        Short identifier used on the command line and in the CSV,
-        e.g. "metafood3d" or "simplefood45".
+        Short dataset identifier, e.g. "metafood3d" or "simplefood45".
         """
 
     @abstractmethod
@@ -83,11 +81,7 @@ class Adapter(ABC):
         """
         Declare which ground-truth inputs this adapter can provide.
 
-        Returns a set containing any of:
-            "depth"  - each Item has gt_depth_map
-            "mask"   - each Item has gt_mask
-            "volume" - each Item has gt_volume_cm3
-
-        Metadata for diagnostics that need to check dataset capabilities.
+        Values may include "depth", "mask", and "volume".
+        This is descriptive metadata; it does not enable an estimator.
         """
         return {"depth", "mask", "volume"}
