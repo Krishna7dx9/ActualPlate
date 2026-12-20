@@ -65,7 +65,7 @@ class Predictions:
     """
     depth_map: np.ndarray       # (H, W) float32, meters
     mask: np.ndarray            # (H, W) bool
-    focal_length_px: float
+    focal_length_px: float | None
 
 
 # ---------------------------------------------------------------------
@@ -76,7 +76,7 @@ class Predictions:
 def _run(
     depth_map: np.ndarray,
     mask: np.ndarray,
-    focal_length_px: float,
+    focal_length_px: float | None,
 ) -> float:
     """
     Call estimate_volume_cm3 and return only the volume.
@@ -85,10 +85,17 @@ def _run(
     is not planar") is propagated to the caller. The harness
     records it as a failed variant.
     """
+    if (
+        focal_length_px is None
+        or not np.isfinite(float(focal_length_px))
+        or float(focal_length_px) <= 0
+    ):
+        raise ValueError("This experimental volume variant requires an independently calibrated focal length.")
+
     result = estimate_volume_cm3(
         depth_map=depth_map,
         mask=mask,
-        focal_length_px=focal_length_px,
+        focal_length_px=float(focal_length_px),
     )
     return float(result["volume_cm3"])
 
