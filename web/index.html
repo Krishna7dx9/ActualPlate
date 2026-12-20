@@ -380,15 +380,20 @@ async function handleUpload(file) {
   } catch (error) {
     if (!lifecycleState.terminal) {
       const isTimeout = error.name === 'AbortError';
-      showStreamError({
+      const streamError = {
         stage: lifecycleState.activeStage || 'stream',
         code: isTimeout ? 'request_timeout' : 'stream_transport_failed',
         message: isTimeout
           ? 'The request timed out. Please try again.'
           : 'The connection failed before analysis completed. Please try again.',
-      });
+      };
+      showStreamError(streamError);
+      $('jsonOutput').textContent = JSON.stringify({
+        outcome: 'error',
+        stage: streamError.stage,
+        code: streamError.code,
+      }, null, 2);
     }
-    $('jsonOutput').textContent = 'Error: ' + error.message;
   } finally {
     if (timer) clearTimeout(timer);
   }
