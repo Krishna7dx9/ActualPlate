@@ -1,12 +1,8 @@
-"""
-Remote predictions for the ablation harness.
+"""Remote predictions for the experimental ablation harness.
 
-Sends an RGB image + labels to the Colab /detect endpoint with
-include_arrays=true. Decodes the returned base64 arrays into
-numpy. Returns a Predictions object.
-
-The Colab server must be running, reachable at the given endpoint,
-and must be the branch that includes the include_arrays change.
+The production /detect response contains depth and masks only. Any
+focal length used by an experimental volume estimator must come from
+the dataset's independent camera calibration, never from MoGe output.
 """
 
 from __future__ import annotations
@@ -32,32 +28,21 @@ def predictions_from_endpoint(
     item: Item,
     endpoint: str,
     timeout_s: int = 300,
-    focal_px: float | None = None,
 ) -> Predictions:
-    """
-    POST one item to Colab /detect and return Predictions.
-
-    focal_px, if provided, is sent as the `focal_px` form field.
-    The server forwards it to Depth Pro as a focal override, used
-    by the diagnostic to test Depth Pro's internal focal guess.
-    """
-    if getattr(item, "food_label", None):
-        labels = item.food_label
-    else:
-        labels = item.id.split("/", 1)[-1]
-        labels = labels.replace("_", " ").strip()
+    """POST one item to /detect and decode its depth and segmentation arrays."""
+    labels = item.food_label
+    if not labels:
+        labels = item.id.split("/", 1)[-1].replace("_", " ").strip()
 
     data = {
         "labels": labels,
         "include_arrays": "true",
     }
-    if focal_px is not None:
-        data["focal_px"] = str(float(focal_px))
 
-    with open(item.rgb_path, "rb") as f:
+    with open(item.rgb_path, "rb") as image_file:
         response = requests.post(
             endpoint,
-            files={"file": (Path(item.rgb_path).name, f, "image/png")},
+            files={"file": (Path(item.rgb_path).name, image_file, "image/png")},
             data=data,
             timeout=timeout_s,
         )
@@ -66,95 +51,36 @@ def predictions_from_endpoint(
     body = response.json()
 
     if "error" in body:
-        raise ValueError(f"Colab /detect error: {body['error']}")
-    if "depth_map_b64" not in body:
-        raise KeyError(
-            "response missing depth_map_b64; is the Colab server "
-            "on the branch that includes the include_arrays change?"
-        )
+        raise ValueError(f"Vision Service /detect error: {body['error']}")
+    if not isinstance(body.get("depth_map_b64"), str):
+        raise KeyError("Response is missing depth_map_b64.")
+    if not isinstance(body.get("image_width"), int) or body["image_width"] <= 0:
+        raise ValueError("Response contains an invalid source image width.")
 
-    depth_map = _decode_npz(body["depth_map_b64"])
-
-    foods = body.get("foods", [])
-    if not foods:
-        raise ValueError("Colab returned no foods.")
-    if "mask_b64" not in foods[0]:
-        raise KeyError(
-            "response missing mask_b64; is the Colab server on "
-            "the branch that includes include_arrays?"
-        )
+    depth_map = _decode_npz(body["depth_map_b64"]).astype(np.float32)
+    foods = body.get("foods")
+    if not isinstance(foods, list) or not foods:
+        raise ValueError("Vision Service returned no detected foods.")
+    if not isinstance(foods[0].get("mask_b64"), str):
+        raise KeyError("Response is missing the first food's mask_b64.")
 
     mask = _decode_npz(foods[0]["mask_b64"]).astype(bool)
+    if depth_map.ndim != 2 or mask.ndim != 2 or mask.shape != depth_map.shape:
+        raise ValueError("Returned depth and mask arrays have mismatched dimensions.")
 
-    # The server returns arrays downsampled to a 512-px max side.
-    # image_width and focal_length_px refer to the original grid.
-    # Scale the focal by the same factor the arrays were downsampled
-    # by, so the ray geometry matches the grid the formula runs on.
-    scale = depth_map.shape[1] / float(body["image_width"])
-    focal_for_grid = float(body["focal_length_px"]) * scale
+    # The endpoint downsamples arrays to a maximum side of 512 pixels.
+    # Scale only an independently supplied dataset calibration to that grid.
+    # No MoGe-predicted focal value is read from the production response.
+    grid_scale = depth_map.shape[1] / float(body["image_width"])
+    dataset_focal = item.focal_length_px
+    focal_for_grid = (
+        float(dataset_focal) * grid_scale
+        if dataset_focal is not None
+        else None
+    )
 
     return Predictions(
-        depth_map=depth_map.astype(np.float32),
+        depth_map=depth_map,
         mask=mask,
         focal_length_px=focal_for_grid,
-    )
-    """
-    POST one item to Colab /detect and return Predictions.
-
-    Args:
-        item: the Item to process.
-        endpoint: full URL to /detect, e.g.
-            "https://xyz.trycloudflare.com/detect".
-        timeout_s: HTTP timeout. Depth Pro + SAM2 take 30-60 s per
-            image on the first call (cold), less after warmup.
-
-    Raises:
-        requests.HTTPError: on non-2xx responses.
-        KeyError: if the response is missing expected fields.
-        ValueError: if the response reports no detections.
-    """
-    labels = item.id.split("/", 1)[-1]      # food_type from "Bagel/bagel_1"
-    labels = labels.replace("_", " ").strip()
-
-    with open(item.rgb_path, "rb") as f:
-        response = requests.post(
-            endpoint,
-            files={"file": (Path(item.rgb_path).name, f, "image/png")},
-            data={
-                "labels": labels,
-                "include_arrays": "true",
-            },
-            timeout=timeout_s,
-        )
-
-    response.raise_for_status()
-    body = response.json()
-
-    if "error" in body:
-        raise ValueError(f"Colab /detect error: {body['error']}")
-    if "depth_map_b64" not in body:
-        raise KeyError(
-            "response missing depth_map_b64; is the Colab server "
-            "on the branch that includes the include_arrays change?"
-        )
-
-    depth_map = _decode_npz(body["depth_map_b64"])
-
-    foods = body.get("foods", [])
-    if not foods:
-        raise ValueError("Colab returned no foods.")
-    if "mask_b64" not in foods[0]:
-        raise KeyError(
-            "response missing mask_b64; is the Colab server on "
-            "the branch that includes include_arrays?"
-        )
-
-    # Use the first food's mask. The ablation harness sends one
-    # label per request, so there should be exactly one food.
-    mask = _decode_npz(foods[0]["mask_b64"]).astype(bool)
-
-    return Predictions(
-        depth_map=depth_map.astype(np.float32),
-        mask=mask,
-        focal_length_px=float(body["focal_length_px"]),
     )
