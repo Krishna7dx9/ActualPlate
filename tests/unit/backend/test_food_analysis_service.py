@@ -282,7 +282,7 @@ def test_build_nutrition_results_logs_provider_exceptions():
         {"search_query": "pizza", "density_g_cm3": 0.9},
     ]
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
     ]
 
     with (
@@ -457,7 +457,7 @@ def test_image_analysis_keeps_other_foods_when_one_scaling_record_is_invalid():
         {"search_query": "beans", "density_g_cm3": 0.9},
     ]
     foods_data = [
-        {"label": "rice", "volume_cm3": 100.0},
+        {"label": "rice", "volume_cm3": 100.0, "volume_status": "valid"},
         {"label": "beans", "volume_cm3": 50.0, "volume_status": "valid"},
     ]
 
