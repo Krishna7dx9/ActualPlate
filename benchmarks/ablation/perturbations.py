@@ -78,25 +78,3 @@ def restrict_to_depth_range(
         & (depth_map[mask] <= hi)
     )
     return keep
-
-
-def depth_scale_sensitivity_ratio(
-    volume_at_0_9: float,
-    volume_at_1_0: float,
-    volume_at_1_1: float,
-) -> tuple[float, float]:
-    """
-    Given the volumes from three scale variants, return two
-    sensitivity ratios:
-
-        ratio_up   = V(1.1) / V(1.0)
-        ratio_down = V(0.9) / V(1.0)
-
-    For a formula that behaves as z^3, both ratios should be close
-    to (1.1)^3 = 1.331 and (0.9)^3 = 0.729 respectively. If the
-    pipeline produces something very different, the depth
-    handling is not behaving as a cubic in z.
-    """
-    if volume_at_1_0 <= 0:
-        return (float("nan"), float("nan"))
-    return (volume_at_1_1 / volume_at_1_0, volume_at_0_9 / volume_at_1_0)
