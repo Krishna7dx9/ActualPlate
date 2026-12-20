@@ -70,12 +70,24 @@ MAX_FOOD_LABEL_LENGTH = 100
 MAX_IMAGE_UPLOAD_BYTES = (
     _positive_int_setting("MAX_IMAGE_UPLOAD_MB", 10) * 1024 * 1024
 )
+# The public response contract has fixed upper bounds so the Backend can
+# validate payload dimensions before decoding returned PNG images. Deployments
+# may lower these limits, but must not increase them without a coordinated
+# Backend contract change.
 MAX_IMAGE_WIDTH = _positive_int_setting("VISION_MAX_IMAGE_WIDTH", 8192)
 MAX_IMAGE_HEIGHT = _positive_int_setting("VISION_MAX_IMAGE_HEIGHT", 8192)
 MAX_IMAGE_PIXEL_COUNT = _positive_int_setting(
     "VISION_MAX_IMAGE_PIXELS",
     20_000_000,
 )
+if (
+    MAX_IMAGE_WIDTH > 8192
+    or MAX_IMAGE_HEIGHT > 8192
+    or MAX_IMAGE_PIXEL_COUNT > 20_000_000
+):
+    raise ValueError(
+        "Vision image limits cannot exceed the Backend response contract limits."
+    )
 
 SUPPORTED_MEDIA_TYPES = {
     "JPEG": "image/jpeg",

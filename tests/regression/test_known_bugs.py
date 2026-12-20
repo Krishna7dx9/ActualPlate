@@ -19,6 +19,13 @@ def _mask_png_base64(width: int, height: int) -> str:
     return base64.b64encode(buffer.tobytes()).decode("ascii")
 
 
+def _depth_preview_base64(width: int, height: int) -> str:
+    preview = np.zeros((height, width, 3), dtype=np.uint8)
+    success, buffer = cv2.imencode(".png", preview)
+    assert success
+    return base64.b64encode(buffer.tobytes()).decode("ascii")
+
+
 @patch("requests.post")
 @patch("backend.app.modules.food_analysis.service.detect_food")
 def test_regression_multi_food_scale_mapping(
@@ -48,23 +55,32 @@ def test_regression_multi_food_scale_mapping(
         "foods": [
             {
                 "label": "burger",
+                "score": 0.95,
+                "mask_pixels": 256,
+                "depth_m": {"min": 0.9, "median": 1.1, "max": 1.3},
                 "volume_cm3": 250.0,
                 "volume_status": "valid",
-                "bbox": [0, 0, 100, 100],
-                "mask_b64": _mask_png_base64(300, 300),
+                "scale_factor_applied": 0.5,
+                "bbox": [0, 0, 10, 10],
+                "mask_b64": _mask_png_base64(16, 16),
             },
             {
                 "label": "fries",
+                "score": 0.91,
+                "mask_pixels": 256,
+                "depth_m": {"min": 1.1, "median": 1.2, "max": 1.4},
                 "volume_cm3": 50.0,
                 "volume_status": "valid",
-                "bbox": [100, 100, 200, 200],
-                "mask_b64": _mask_png_base64(300, 300),
+                "scale_factor_applied": 0.2,
+                "bbox": [5, 5, 16, 16],
+                "mask_b64": _mask_png_base64(16, 16),
             },
         ],
-        "image_width": 300,
-        "image_height": 300,
+        "image_width": 16,
+        "image_height": 16,
         "depth_unit": "meters",
-        "depth_b64": "fake",
+        "request_id": "mock-vision-request",
+        "depth_b64": _depth_preview_base64(16, 16),
     }
     mock_requests_post.return_value = mock_response
 

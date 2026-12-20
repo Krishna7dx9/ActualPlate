@@ -1,12 +1,15 @@
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, patch, MagicMock
 import io
 import json
 import os
 import threading
 import numpy as np
 from PIL import Image
+from starlette import formparsers
+
+from vision_service.modules.food_analysis.contracts import validate_error_response
 
 # Set the token before importing the app to pass startup validation
 os.environ["VISION_API_TOKEN"] = "test-token"
@@ -81,6 +84,16 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     assert client.get("/openapi.json").json()["info"]["version"] == "2.0.0"
     assert response.status_code == 200
     assert response.json()["request_id"] is not None
+    assert set(response.json()) == {
+        "foods",
+        "image_width",
+        "image_height",
+        "depth_unit",
+        "request_id",
+        "depth_b64",
+    }
+    assert response.json()["foods"] == []
+    assert response.json()["depth_unit"] == "meters"
     assert "focal_length_px" not in response.json()
     mock_detect_and_measure.assert_called_once_with(
         image_bytes=image_bytes,
@@ -148,3 +161,84 @@ def test_vision_api_rejects_invalid_image_payloads(
 
     assert response.status_code == expected_status
     mock_detect_and_measure.assert_not_called()
+
+
+
+def test_error_response_uses_stable_detail_field():
+    response = client.post(
+        "/detect",
+        files={"file": ("meal.jpg", make_valid_jpeg(), "image/jpeg")},
+        data={"labels": "burger", "scale_map": "{invalid-json"},
+        headers={"x-api-token": "test-token"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid scale_map JSON format."}
+    assert validate_error_response(response.json()) == response.json()
+    assert "error" not in response.json()
+
+
+@pytest.mark.parametrize("processing_failure", [False, True])
+def test_multipart_upload_spools_are_closed_after_success_and_failure(
+    monkeypatch,
+    processing_failure,
+):
+    opened_files = []
+    real_spooled_temporary_file = formparsers.SpooledTemporaryFile
+
+    # Generate a valid image larger than Starlette's in-memory spool threshold.
+    # The parser must roll it to disk and close that backing file on both paths.
+    rng = np.random.default_rng(7)
+    large_image = Image.fromarray(
+        rng.integers(0, 256, size=(1200, 1200, 3), dtype=np.uint8),
+        mode="RGB",
+    )
+    large_buffer = io.BytesIO()
+    large_image.save(large_buffer, format="PNG")
+    large_image_bytes = large_buffer.getvalue()
+    assert len(large_image_bytes) > 1024 * 1024
+
+    def tracking_spooled_temporary_file(*args, **kwargs):
+        uploaded_file = real_spooled_temporary_file(*args, **kwargs)
+        opened_files.append(uploaded_file)
+        return uploaded_file
+
+    monkeypatch.setattr(
+        formparsers,
+        "SpooledTemporaryFile",
+        tracking_spooled_temporary_file,
+    )
+
+    if processing_failure:
+        mocked_service = patch(
+            "vision_service.modules.food_analysis.router.service.analyze_food_image",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("private inference failure"),
+        )
+        expected_status = 500
+    else:
+        mocked_service = patch(
+            "vision_service.modules.food_analysis.router.service.analyze_food_image",
+            new_callable=AsyncMock,
+            return_value={"foods": []},
+        )
+        expected_status = 200
+
+    with mocked_service:
+        response = client.post(
+            "/detect",
+            files={
+                "file": (
+                    "meal.jpg",
+                    large_image_bytes,
+                    "image/png",
+                )
+            },
+            data={"labels": "burger"},
+            headers={"x-api-token": "test-token"},
+        )
+
+    assert response.status_code == expected_status
+    assert opened_files
+    assert all(uploaded_file.closed for uploaded_file in opened_files)
+    assert all(uploaded_file._rolled for uploaded_file in opened_files)

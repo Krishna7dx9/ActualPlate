@@ -9,6 +9,7 @@ import requests
 from backend.app.integrations.vision_service_client import (
     VisionServiceClient,
     VisionServiceError,
+    _validate_error_response,
 )
 
 
@@ -18,6 +19,23 @@ def build_client(monkeypatch):
     monkeypatch.setenv("VISION_SERVICE_CONNECT_TIMEOUT_SECONDS", "2.5")
     monkeypatch.setenv("VISION_SERVICE_READ_TIMEOUT_SECONDS", "45")
     return VisionServiceClient()
+
+
+def _encode_png_payload(array):
+    success, encoded = cv2.imencode(".png", array)
+    assert success
+    return base64.b64encode(encoded.tobytes()).decode("ascii")
+
+
+def _valid_empty_response(*, width=2, height=2):
+    return {
+        "foods": [],
+        "image_width": width,
+        "image_height": height,
+        "depth_unit": "meters",
+        "request_id": "backend-contract-test",
+        "depth_b64": None,
+    }
 
 
 @pytest.mark.parametrize("token", ["", " ", "\t"])
@@ -34,7 +52,8 @@ def test_detect_sends_original_bytes_as_multipart_with_configured_timeout(monkey
     image_bytes = b"original-png-content"
 
     response = MagicMock()
-    response.json.return_value = {"foods": []}
+    expected_response = _valid_empty_response()
+    response.json.return_value = expected_response
 
     with patch(
         "backend.app.integrations.vision_service_client.requests.post",
@@ -47,7 +66,7 @@ def test_detect_sends_original_bytes_as_multipart_with_configured_timeout(monkey
             scale_map={"pizza": {"diameter": 12.0}},
         )
 
-    assert result == {"foods": []}
+    assert result == expected_response
     response.raise_for_status.assert_called_once_with()
 
     request_kwargs = mock_post.call_args.kwargs
@@ -174,9 +193,16 @@ def _encode_png_mask(mask: np.ndarray | None = None) -> str:
 def _valid_food_record(**overrides):
     record = {
         "label": "pizza",
+        "score": 0.95,
+        "mask_pixels": 2,
+        "depth_m": {"min": 1.0, "median": 1.5, "max": 2.0},
+        "bbox": [0.0, 0.0, 2.0, 2.0],
         "volume_cm3": 12.5,
         "volume_status": "valid",
-        "mask_b64": _encode_png_mask(),
+        "scale_factor_applied": 0.1,
+        "mask_b64": _encode_png_mask(
+            np.array([[255, 0], [255, 0]], dtype=np.uint8)
+        ),
     }
     record.update(overrides)
     return record
@@ -205,7 +231,12 @@ def _valid_food_record(**overrides):
 def test_detect_rejects_invalid_food_records_from_worker(monkeypatch, food_record):
     client = build_client(monkeypatch)
     response = MagicMock()
-    response.json.return_value = {"foods": [food_record]}
+    response_payload = _valid_empty_response()
+    response_payload["foods"] = [food_record]
+    response_payload["depth_b64"] = _encode_png_payload(
+        np.zeros((2, 2, 3), dtype=np.uint8)
+    )
+    response.json.return_value = response_payload
 
     with patch(
         "backend.app.integrations.vision_service_client.requests.post",
@@ -218,13 +249,16 @@ def test_detect_rejects_invalid_food_records_from_worker(monkeypatch, food_recor
 def test_detect_accepts_unavailable_volume_with_null_value(monkeypatch):
     client = build_client(monkeypatch)
     response = MagicMock()
+    unreliable_food = _valid_food_record(
+        volume_cm3=None,
+        volume_status="unreliable",
+        volume_error="No valid scale available.",
+    )
+    unreliable_food.pop("scale_factor_applied")
     response.json.return_value = {
-        "foods": [
-            _valid_food_record(
-                volume_cm3=None,
-                volume_status="unreliable",
-            )
-        ]
+        **_valid_empty_response(),
+        "foods": [unreliable_food],
+        "depth_b64": _encode_png_payload(np.zeros((2, 2, 3), dtype=np.uint8)),
     }
 
     with patch(
@@ -243,10 +277,12 @@ def test_detect_skips_mask_payload_validation_when_masks_are_preview_only(
     client = build_client(monkeypatch)
     response = MagicMock()
     response.json.return_value = {
+        **_valid_empty_response(),
         "foods": [
             _valid_food_record(mask_b64="not base64!"),
             _valid_food_record(mask_b64=None),
-        ]
+        ],
+        "depth_b64": _encode_png_payload(np.zeros((2, 2, 3), dtype=np.uint8)),
     }
 
     with patch(
@@ -268,9 +304,9 @@ def test_detect_accepts_binary_png_mask_with_matching_source_dimensions(monkeypa
     client = build_client(monkeypatch)
     response = MagicMock()
     response.json.return_value = {
+        **_valid_empty_response(),
         "foods": [_valid_food_record()],
-        "image_width": 2,
-        "image_height": 2,
+        "depth_b64": _encode_png_payload(np.zeros((2, 2, 3), dtype=np.uint8)),
     }
 
     with patch(
@@ -286,9 +322,9 @@ def test_detect_rejects_mask_dimensions_that_do_not_match_source(monkeypatch):
     client = build_client(monkeypatch)
     response = MagicMock()
     response.json.return_value = {
+        **_valid_empty_response(width=12, height=12),
         "foods": [_valid_food_record()],
-        "image_width": 12,
-        "image_height": 12,
+        "depth_b64": _encode_png_payload(np.zeros((12, 12, 3), dtype=np.uint8)),
     }
 
     with patch(
@@ -305,6 +341,9 @@ def test_detect_rejects_incomplete_source_dimensions_when_provided(monkeypatch):
     response.json.return_value = {
         "foods": [_valid_food_record()],
         "image_width": 2,
+        "depth_unit": "meters",
+        "request_id": "incomplete-contract-test",
+        "depth_b64": _encode_png_payload(np.zeros((2, 2, 3), dtype=np.uint8)),
     }
 
     with patch(
@@ -313,3 +352,43 @@ def test_detect_rejects_incomplete_source_dimensions_when_provided(monkeypatch):
     ):
         with pytest.raises(VisionServiceError, match="invalid response"):
             client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {},
+        {"error": "legacy worker error"},
+        {"detail": ""},
+        {"detail": 500},
+        {"detail": "safe", "debug": "private"},
+    ],
+)
+def test_error_response_rejects_fields_outside_backend_contract(payload):
+    with pytest.raises(ValueError):
+        _validate_error_response(payload)
+
+
+def test_error_response_accepts_fastapi_detail_shape():
+    _validate_error_response(
+        {"detail": "Vision inference could not be completed."}
+    )
+
+
+def test_http_error_with_invalid_body_remains_a_safe_backend_error(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.status_code = 500
+    response.json.return_value = {"error": "private worker detail"}
+    http_error = requests.HTTPError("private worker detail", response=response)
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+    ) as mock_post:
+        mock_post.return_value.raise_for_status.side_effect = http_error
+        with pytest.raises(VisionServiceError) as exc_info:
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert "private worker detail" not in str(exc_info.value)

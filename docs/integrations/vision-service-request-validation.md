@@ -61,6 +61,7 @@ continues to have an unreliable volume result rather than a fabricated value.
 The response serialization formats, including the distinct normal and
 include_arrays=true payload contracts consumed by Backend, Web, and benchmark
 clients, are documented in
+[Vision Service response contract](vision-service-response-contract.md) and
 [Vision Service serialization contract](vision-service-serialization.md).
 
 
