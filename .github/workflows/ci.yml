@@ -68,6 +68,7 @@ jobs:
       SAM2_BUILD_ALLOW_ERRORS: "0"
       VISION_TORCH_INDEX_URL: "https://download.pytorch.org/whl/cpu"
       VISION_REQUIRE_CUDA: "0"
+      RUN_VISION_DEPENDENCY_SMOKE: "1"
 
     steps:
     - name: Check out repository
@@ -89,4 +90,4 @@ jobs:
       run: python -m pip check
 
     - name: Verify Vision Service model imports
-      run: python -m vision_service.dependency_smoke_test
+      run: python -m unittest tests.integration.vision.test_dependency_smoke -v

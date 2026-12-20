@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import sys
+import unittest
 
 
 EXPECTED_VERSIONS = {
@@ -201,5 +202,14 @@ def main() -> int:
     return 0
 
 
+@unittest.skipUnless(
+    os.environ.get("RUN_VISION_DEPENDENCY_SMOKE") == "1",
+    "Requires the separately installed Vision Service runtime environment.",
+)
+class VisionServiceDependencySmokeTests(unittest.TestCase):
+    def test_runtime_dependencies_imports_native_ops_and_cuda(self) -> None:
+        self.assertEqual(main(), 0)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    unittest.main()

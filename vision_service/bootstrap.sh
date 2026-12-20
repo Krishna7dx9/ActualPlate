@@ -57,7 +57,7 @@ echo "[2/4] Install pinned MoGe V2 runtime."
 
 echo "[3/4] Verify package consistency, imports and native operations."
 "$VISION_PYTHON" -m pip check
-"$VISION_PYTHON" -m vision_service.dependency_smoke_test
+RUN_VISION_DEPENDENCY_SMOKE=1 "$VISION_PYTHON" -m unittest tests.integration.vision.test_dependency_smoke -v
 
 echo "[4/4] Start Vision Service using the same interpreter."
 "$VISION_PYTHON" -c "

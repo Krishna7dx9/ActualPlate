@@ -21,7 +21,9 @@ From the repository root:
     VISION_TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126 python -m vision_service.install_dependencies
     python scripts/install_moge_v2_runtime.py
     python -m pip check
-    python -m vision_service.dependency_smoke_test
+    RUN_VISION_DEPENDENCY_SMOKE=1 python -m unittest tests.integration.vision.test_dependency_smoke -v
+
+The runtime dependency smoke test is stored under tests/integration/vision because it validates the installed environment, rather than implementing a Vision Service application feature. It is skipped during ordinary unit/API test collection and is enabled explicitly in the dependency CI job and deployment bootstrap.
 
 vision_service/install_dependencies.py reads the exact torch/torchvision pins and SAM2 commit from the single Vision Service manifest. It installs the selected matching PyTorch wheels first, installs the pinned Meta source into the same environment, and then installs the remaining manifest. It accepts only the official PyTorch wheel indexes for cpu, cu126, cu130, and cu132.
 
@@ -52,7 +54,7 @@ If VS Code already has a different interpreter cached, run Python: Select Interp
     python -m pip check
     python -m vision_service.dependency_smoke_test
 
-This verifies pinned package versions, the official SAM2 commit, GroundingDINO/SAM2/MoGe imports, TorchVision's compiled NMS operator, OpenCV PNG encode/decode, CUDA tensor execution when CUDA is present, and runtime imports including psutil used by the server launcher.
+This integration test verifies pinned package versions, the official SAM2 commit, GroundingDINO/SAM2/MoGe imports, TorchVision's compiled NMS operator, OpenCV PNG encode/decode, CUDA tensor execution when CUDA is present, and runtime imports including psutil used by the server launcher.
 
 ### Real GPU model inference
 

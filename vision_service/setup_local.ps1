@@ -17,6 +17,7 @@ $env:SAM2_BUILD_CUDA = "0"
 $env:SAM2_BUILD_ALLOW_ERRORS = "0"
 $env:VISION_REQUIRE_CUDA = "0"
 $env:VISION_API_TOKEN = "local-dependency-smoke-test-token"
+$env:RUN_VISION_DEPENDENCY_SMOKE = "1"
 
 & $Python -m pip install --upgrade pip setuptools wheel
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -32,5 +33,5 @@ if (-not $SkipMoGe) {
 & $Python -m pip check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $Python -m vision_service.dependency_smoke_test
+& $Python -m unittest tests.integration.vision.test_dependency_smoke -v
 exit $LASTEXITCODE
