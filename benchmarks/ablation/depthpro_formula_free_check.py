@@ -16,9 +16,10 @@ For each image:
      / Z_implied should be small (the spread comes from bagel
      size variation, calibration uncertainty, and edge effects).
 
-No ray-plane formula involved. This isolates whether MoGe-2's
-metric depth is correct on real photos. Nothing else can explain
-a large gap.
+No ray-plane formula is involved. This is a consistency check between
+MoGe-2 depth, a physical-size prior and an independently supplied
+calibration. A mismatch does not isolate one cause: food-size variation,
+camera calibration, segmentation and depth scale can all contribute.
 
 Requires a live Vision Service endpoint and an independently calibrated focal length.
 """
@@ -162,14 +163,13 @@ def main(argv=None):
 
     print()
     if n_ok >= len(results) - 1:
-        print("  [PASS] MoGe-2's absolute metric depth agrees with")
-        print("         the formula-free estimate on real photos.")
-        print("         The pipeline's volume error is NOT from MoGe-2.")
-        print("         Look at the formula and the plane fit.")
+        print("  [CONSISTENT] MoGe-2 depth agrees with this size-prior check")
+        print("              within the selected tolerance on this sample.")
+        print("              This does not establish overall depth accuracy.")
     elif n_bad >= len(results) - 1:
-        print("  [FAIL] MoGe-2's absolute metric depth disagrees with")
-        print("         the formula-free estimate on real photos.")
-        print("         MoGe-2 is confirmed as a source of error.")
+        print("  [DIVERGENT] MoGe-2 depth disagrees with this size-prior check")
+        print("              on this sample. Inspect calibration, food-size")
+        print("              assumptions, segmentation and depth scale.")
     else:
         print("  [MIXED] MoGe-2 agrees on some items, disagrees on others.")
         print("          Inspect the per-item lines above.")
