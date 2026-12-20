@@ -1,5 +1,5 @@
 """
-MetaFood3D adapter for the ablation harness.
+MetaFood3D dataset adapter for standalone depth and image diagnostics.
 
 Reads the partial Blender-render dataset that was extracted from
 the downloaded archive.
@@ -22,13 +22,6 @@ Expected on-disk layout under the root:
 
 Ground-truth volume and weight come from the bundled Excel
 file (one row per <Object_name>, <Food_Type> pair).
-
-Camera intrinsics are not stored in a separate file. The
-transforms.json contains "camera_angle_x" (horizontal field of
-view in radians). The focal length in pixels is derived from
-that and the image width:
-
-    focal_px = (W / 2) / tan(camera_angle_x / 2)
 
 Ground-truth mask is derived from the depth map: pixels whose
 depth differs from the plate depth by more than a threshold are
@@ -256,14 +249,6 @@ class MetaFood3DAdapter(Adapter):
         meta: dict,
     ) -> Item:
 
-        transforms_path = item_dir / "transforms.json"
-        with open(transforms_path, "r") as f:
-            transforms = json.load(f)
-
-        # --- Focal length from camera_angle_x ---
-
-        camera_angle_x = float(transforms["camera_angle_x"])
-
         # The RGB image is inside Original/. Find the first frame.
         original_dir = item_dir / "Original"
         if not original_dir.exists():
@@ -274,13 +259,6 @@ class MetaFood3DAdapter(Adapter):
             raise FileNotFoundError("no RGB PNGs in Original/")
 
         rgb_path = rgb_candidates[0]
-        with Image.open(rgb_path) as im:
-            width, height = im.size
-
-        focal_length_px = (
-            (width / 2.0) / float(np.tan(camera_angle_x / 2.0))
-        )
-
         # --- Depth map ---
 
         depth_dir = item_dir / "Depth"
@@ -304,7 +282,6 @@ class MetaFood3DAdapter(Adapter):
         return Item(
             id=item_id,
             rgb_path=rgb_path,
-            focal_length_px=focal_length_px,
             gt_volume_cm3=meta["volume_cm3"],
             gt_weight_g=meta.get("weight_g"),
             gt_depth_map=gt_depth,
