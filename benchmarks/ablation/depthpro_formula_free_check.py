@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 try:
     from dotenv import load_dotenv
@@ -63,17 +64,25 @@ def check_one(item, endpoint, focal_px):
     preds = predictions_from_endpoint(item, endpoint, timeout_s=300)
     depth = preds.depth_map
     mask = preds.mask
-    f_px = focal_px
-
-    if mask.sum() < 100:
+    valid_food_depth = depth[mask]
+    valid_food_depth = valid_food_depth[
+        np.isfinite(valid_food_depth) & (valid_food_depth > 0)
+    ]
+    if valid_food_depth.size < 100:
         return None
 
     w_px = mask_width(mask)
     if w_px < 10:
         return None
 
-    z_implied = f_px * D_BAGEL_M / w_px
-    z_depthpro = float(np.median(depth[mask]))
+    with Image.open(item.rgb_path) as source_image:
+        source_width = source_image.width
+    if source_width <= 0:
+        raise ValueError("Source image width is invalid.")
+
+    focal_for_grid = float(focal_px) * depth.shape[1] / source_width
+    z_implied = focal_for_grid * D_BAGEL_M / w_px
+    z_depthpro = float(np.median(valid_food_depth))
 
     rel_err = abs(z_depthpro - z_implied) / z_implied
 
