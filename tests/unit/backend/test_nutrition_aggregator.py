@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
@@ -45,8 +43,17 @@ def test_aggregate_multiple_foods_including_sodium():
 
 
 def test_aggregator_rejects_missing_required_nutrients():
+    nutrition = {
+        "calories": 100,
+        "protein": 0,
+        "fat": 0,
+        "carbohydrate": 0,
+        "sugar": 0,
+        "fiber": 0,
+    }
+
     with pytest.raises(ValueError, match="sodium"):
-        aggregate_nutrition([{"nutrition": {"calories": 100}}])
+        aggregate_nutrition([{"nutrition": nutrition}])
 
 
 def test_aggregate_empty_list():
