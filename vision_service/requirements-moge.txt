@@ -4,5 +4,4 @@
 # the upstream package metadata describes the newer MoGe V3/demo stack.
 # Every runtime dependency required by the pinned V2 implementation is
 # declared explicitly in requirements.txt.
---no-deps
 git+https://github.com/microsoft/MoGe.git@7ff472ddecc2f05fa2efc5396337b3e0de5f7247
