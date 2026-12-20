@@ -20,9 +20,8 @@ class Item:
     One food item from a dataset adapter.
 
     Not every dataset provides every field. A field set to None
-    means the dataset does not supply it; variants that need it
-    will be skipped for this item, and the corresponding CSV
-    column will be empty.
+    means the dataset does not supply it; a diagnostic that requires
+    it must report or skip the item rather than infer a value.
 
     Attributes:
         id: unique identifier, e.g. "Bagel/bagel_1"
