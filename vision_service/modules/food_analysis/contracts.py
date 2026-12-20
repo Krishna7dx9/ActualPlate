@@ -264,7 +264,7 @@ def _validate_food_record(
         if not np.isin(mask_array, (0, 255)).all() or not np.any(mask_array):
             raise ValueError("Food masks must be non-empty binary grayscale PNGs.")
         if int(np.count_nonzero(mask_array)) != mask_pixels:
-            raise ValueError("Food mask pixel count does not match its PNG payload.")
+            raise ValueError("Food mask_pixels does not match the PNG foreground count.")
 
     return mask_array.shape
 
