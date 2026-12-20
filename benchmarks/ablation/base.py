@@ -27,8 +27,7 @@ class Item:
     Attributes:
         id: unique identifier, e.g. "Bagel/bagel_1"
         rgb_path: absolute path to the RGB image
-        focal_length_px: independently supplied camera calibration, if available
-        gt_volume_cm3: ground-truth volume from the dataset
+        gt_volume_cm3: ground-truth volume from the dataset, if available
         gt_weight_g: ground-truth weight, if available
         gt_depth_map: (H, W) float32 depth in meters, if available
         gt_mask: (H, W) bool food mask, if available
@@ -36,8 +35,7 @@ class Item:
 
     id: str
     rgb_path: Path
-    focal_length_px: float | None
-    gt_volume_cm3: float
+    gt_volume_cm3: float | None = None
     gt_weight_g: float | None = None
     gt_depth_map: np.ndarray | None = None
     gt_mask: np.ndarray | None = None
@@ -68,7 +66,7 @@ class Adapter(ABC):
         category: str | None = None,
     ) -> list[Item]:
         """
-        Return a list of Item objects ready for ablation.
+        Return a list of Item records for standalone diagnostics.
 
         Args:
             limit: if not None, return at most this many items.
@@ -83,16 +81,13 @@ class Adapter(ABC):
 
     def supports_inputs(self) -> set[str]:
         """
-        Declare which inputs this adapter can provide ground
-        truth for.
+        Declare which ground-truth inputs this adapter can provide.
 
         Returns a set containing any of:
             "depth"  - each Item has gt_depth_map
             "mask"   - each Item has gt_mask
             "volume" - each Item has gt_volume_cm3
 
-        Used by the harness to decide which variants to run.
-        Default assumes all three are supported. Override in
-        subclasses that only support a subset.
+        Metadata for diagnostics that need to check dataset capabilities.
         """
         return {"depth", "mask", "volume"}
