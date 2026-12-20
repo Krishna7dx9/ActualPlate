@@ -245,19 +245,24 @@ def detect_and_measure(
             # The exact mask used for statistics and encoding is the one
             # retained in InferenceResult; no second resize or replacement is
             # performed after this point.
+            # Keep detections even when MoGe has no valid depth inside
+            # one food mask. The response exposes null depth statistics and
+            # the volume calculator marks that food as unreliable; it must
+            # not abort analysis for other detected foods.
             food_depth = depth_map[mask]
             food_depth = food_depth[np.isfinite(food_depth)]
             if food_depth.size == 0:
-                raise InferenceStageError(
-                    "pipeline",
-                    "A food mask selected invalid depth values.",
-                )
-
-            depth_stats = {
-                "min": float(np.min(food_depth)),
-                "median": float(np.median(food_depth)),
-                "max": float(np.max(food_depth)),
-            }
+                depth_stats = {
+                    "min": None,
+                    "median": None,
+                    "max": None,
+                }
+            else:
+                depth_stats = {
+                    "min": float(np.min(food_depth)),
+                    "median": float(np.median(food_depth)),
+                    "max": float(np.max(food_depth)),
+                }
             foods.append(
                 FoodDetection(
                     label=detection.label,
