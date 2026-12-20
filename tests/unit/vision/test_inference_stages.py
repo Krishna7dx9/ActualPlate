@@ -507,6 +507,20 @@ def test_pipeline_preserves_food_when_its_mask_has_no_valid_depth(monkeypatch):
     assert np.isnan(result.depth_map[mask]).all()
     assert np.isfinite(result.depth_map[~mask]).all()
 
+    response = service.build_detection_response(
+        result,
+        {"food-0": {"thickness": 2.0, "diameter": 3.0}},
+        include_arrays=False,
+        request_id="invalid-food-depth",
+    )
+    assert response["foods"][0]["depth_m"] == {
+        "min": None,
+        "median": None,
+        "max": None,
+    }
+    assert response["foods"][0]["volume_cm3"] is None
+    assert response["foods"][0]["volume_status"] == "unreliable"
+
 
 def test_pipeline_skips_segmentation_and_depth_for_valid_no_detection(monkeypatch):
     monkeypatch.setattr(
