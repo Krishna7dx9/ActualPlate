@@ -79,6 +79,7 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
         response = client.post("/detect", data=payload_data, files=files, headers=headers)
 
     # 4. Assert
+    assert client.get("/openapi.json").json()["info"]["version"] == "2.0.0"
     assert response.status_code == 200
     assert response.json()["request_id"] is not None
     assert "focal_length_px" not in response.json()
