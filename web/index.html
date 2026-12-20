@@ -322,6 +322,8 @@ function resetUI() {
   $('jsonOutput').textContent = '// Waiting for a scan';
 }
 
+window.resetUI = resetUI;
+
 async function handleUpload(file) {
   if (!file) return;
   lifecycleState = createSseLifecycleState();
@@ -480,7 +482,11 @@ function updateStep(data) {
   }
   if (data.image) {
     const img = $('img-' + id);
-    if (img) { img.src = 'data:image/jpeg;base64,' + data.image; img.classList.add('show'); }
+    if (img) {
+      const mediaType = id === 'depth' ? 'image/png' : 'image/jpeg';
+      img.src = 'data:' + mediaType + ';base64,' + data.image;
+      img.classList.add('show');
+    }
   }
   if (data.data && id === 'gemma') {
     const pre = $('data-gemma');

@@ -14,6 +14,19 @@ jobs:
     - name: Check out repository
       uses: actions/checkout@v7
 
+    - name: Set up Node.js 20
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+
+    - name: Run frontend lifecycle tests
+      working-directory: web
+      run: npm test
+
+    - name: Build frontend
+      working-directory: web
+      run: npm run build
+
     - name: Set up Python 3.11
       uses: actions/setup-python@v7
       with:
