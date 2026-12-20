@@ -71,7 +71,7 @@ class DepthQualityRow:
     verdict: str
 
 
-DepthPredictor = Callable  # (item) -> (depth_map, optional predictor focal; not used for volume calibration)
+DepthPredictor = Callable  # (item) -> depth_map
 
 
 # ----------------------------------------------------------------------
@@ -83,7 +83,7 @@ def depth_pro_predictor(item):
     """
     Run Apple Depth Pro on the item's RGB render.
 
-    Returns (depth_map, focal_length_px) for the standalone Depth Pro diagnostic.
+    Returns the predicted depth map. Focal estimates are not part of this diagnostic.
 
     Requires the checkpoint at /content/ml-depth-pro/checkpoints/depth_pro.pt
     and chdirs into /content/ml-depth-pro so Depth Pro's hardcoded
@@ -120,11 +120,11 @@ def depth_pro_predictor(item):
         pred = model.infer(transform(image).to("cuda"), f_px=f_px)
     depth_map = pred["depth"].detach().cpu().numpy().squeeze().astype(np.float32)
 
-    return depth_map, float(f_px)
+    return depth_map
 
 
 def remote_predictor(item):
-    """Fetch depth/masks; return only independently supplied dataset calibration."""
+    """Fetch the depth map from Vision Service for depth-only comparison."""
     from benchmarks.ablation.remote import predictions_from_endpoint
 
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
