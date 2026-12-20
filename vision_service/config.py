@@ -44,7 +44,7 @@ SAM2_MODEL_ID = os.environ.get(
 )
 MOGE_MODEL_ID = os.environ.get(
     "MOGE_MODEL_ID",
-    "Ruicheng/moge-2-vitl-normal",
+    "microsoft/moge-2-vitl-normal",
 )
 
 # "auto" selects CUDA when available and otherwise CPU. Explicit device
