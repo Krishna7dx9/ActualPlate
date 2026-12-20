@@ -11,7 +11,6 @@ from PIL import Image
 from vision_service.config import SHOW_VISUALIZATIONS
 from vision_service.modules.food_analysis.contracts import (
     is_finite_number,
-    is_positive_finite_number,
     validate_inference_result,
 )
 from vision_service.modules.food_analysis.inference.models import (
@@ -132,9 +131,9 @@ def _validate_depth_estimate(
         or depth_map.ndim != 2
         or depth_map.shape != image_shape
         or not np.issubdtype(depth_map.dtype, np.number)
-        or not np.isfinite(depth_map).all()
-        or np.any(depth_map <= 0)
-        or not is_positive_finite_number(depth_estimate.focal_length_px)
+        or not np.isfinite(depth_map).any()
+        or np.isinf(depth_map).any()
+        or np.any(depth_map[np.isfinite(depth_map)] <= 0)
     ):
         raise InferenceStageError(
             "pipeline",
@@ -146,7 +145,6 @@ def _validate_depth_estimate(
 def detect_and_measure(
     image_bytes: bytes,
     labels: list[str],
-    focal_px_override: float | None = None,
 ) -> InferenceResult:
     """Run detection, segmentation and depth stages and assemble their result."""
     if not labels:
@@ -194,7 +192,6 @@ def detect_and_measure(
                 foods=[],
                 image_width=image_width,
                 image_height=image_height,
-                focal_length_px=focal_px_override,
                 depth_unit="meters",
                 depth_map=None,
                 masks=[],
@@ -222,7 +219,6 @@ def detect_and_measure(
             image=image_np,
             model=model_bundle.moge_model,
             device=model_bundle.device,
-            focal_px_override=focal_px_override,
         )
         _validate_depth_estimate(depth_estimate, (image_height, image_width))
         depth_map = depth_estimate.depth_map
@@ -250,7 +246,8 @@ def detect_and_measure(
             # retained in InferenceResult; no second resize or replacement is
             # performed after this point.
             food_depth = depth_map[mask]
-            if food_depth.size == 0 or not np.isfinite(food_depth).all():
+            food_depth = food_depth[np.isfinite(food_depth)]
+            if food_depth.size == 0:
                 raise InferenceStageError(
                     "pipeline",
                     "A food mask selected invalid depth values.",
@@ -280,7 +277,6 @@ def detect_and_measure(
             foods=foods,
             image_width=image_width,
             image_height=image_height,
-            focal_length_px=depth_estimate.focal_length_px,
             depth_unit="meters",
             depth_map=depth_map,
             masks=masks,
