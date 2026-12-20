@@ -70,9 +70,6 @@ def predictions_from_endpoint(
         raise ValueError(f"Vision Service /detect error: {body['error']}")
     if not isinstance(body.get("depth_map_b64"), str):
         raise KeyError("Response is missing depth_map_b64.")
-    if not isinstance(body.get("image_width"), int) or body["image_width"] <= 0:
-        raise ValueError("Response contains an invalid source image width.")
-
     depth_map = _decode_npz(body["depth_map_b64"]).astype(np.float32)
     foods = body.get("foods")
     if not isinstance(foods, list) or not foods:
@@ -84,19 +81,9 @@ def predictions_from_endpoint(
     if depth_map.ndim != 2 or mask.ndim != 2 or mask.shape != depth_map.shape:
         raise ValueError("Returned depth and mask arrays have mismatched dimensions.")
 
-    # The endpoint downsamples arrays to a maximum side of 512 pixels.
-    # Scale only an independently supplied dataset calibration to that grid.
-    # No MoGe-predicted focal value is read from the production response.
-    grid_scale = depth_map.shape[1] / float(body["image_width"])
-    dataset_focal = item.focal_length_px
-    focal_for_grid = (
-        float(dataset_focal) * grid_scale
-        if dataset_focal is not None
-        else None
-    )
-
+    # Predictions contains model outputs only. Dataset calibration remains
+    # attached to Item and is supplied explicitly by the experimental variant.
     return Predictions(
         depth_map=depth_map,
         mask=mask,
-        focal_length_px=focal_for_grid,
     )
