@@ -6,16 +6,21 @@ from vision_service.config import MAX_FOOD_LABEL_LENGTH
 from vision_service.modules.food_analysis.types import InferenceResult
 
 
-def is_positive_finite_number(value: object) -> bool:
-    """Accept positive finite numbers, excluding booleans."""
+def is_finite_number(value: object) -> bool:
+    """Accept finite numeric values while excluding booleans."""
     if not isinstance(value, (int, float, np.number)) or isinstance(
         value, (bool, np.bool_)
     ):
         return False
     try:
-        return math.isfinite(float(value)) and float(value) > 0
+        return math.isfinite(float(value))
     except (OverflowError, TypeError, ValueError):
         return False
+
+
+def is_positive_finite_number(value: object) -> bool:
+    """Accept positive finite numbers, excluding booleans."""
+    return is_finite_number(value) and float(value) > 0
 
 
 def validate_inference_result(result: InferenceResult) -> None:
@@ -57,8 +62,8 @@ def validate_inference_result(result: InferenceResult) -> None:
         ):
             raise ValueError("Inference returned an invalid food label.")
         if (
-            not is_positive_finite_number(food.score)
-            or float(food.score) > 1.0
+            not is_finite_number(food.score)
+            or not 0.0 <= float(food.score) <= 1.0
         ):
             raise ValueError("Inference returned an invalid detection score.")
         if (
