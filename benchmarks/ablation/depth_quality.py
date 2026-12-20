@@ -139,7 +139,7 @@ def remote_predictor(item):
         endpoint = endpoint.rstrip("/") + "/detect"
 
     preds = predictions_from_endpoint(item, endpoint)
-    return preds.depth_map, preds.focal_length_px
+    return preds.depth_map, None
 
 
 PREDICTORS = {
