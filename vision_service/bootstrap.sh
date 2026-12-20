@@ -2,7 +2,7 @@
 #
 # Bootstrap script for the ActualPlate vision inference service.
 #
-# Runs on any GPU host that starts from a bare Python environment.
+# Runs on a GPU host with a compatible PyTorch/CUDA environment.
 #
 # Usage:
 #     bash bootstrap.sh              start uvicorn only
@@ -31,20 +31,30 @@ echo "============================================================"
 echo
 
 # ------------------------------------------------------------
-# 1. Inference service Python deps
+# 1. Install the service runtime and pinned MoGe V2 source.
 # ------------------------------------------------------------
 
-echo "[1/2] Installing inference service dependencies."
-pip install -r "$REPO_DIR/vision_service/requirements.txt"
-echo "[1/2] Inference service dependencies installed."
+echo "[1/3] Installing Vision Service runtime dependencies."
+python -m pip install -r "$REPO_DIR/vision_service/requirements.txt"
+
+echo "[2/3] Installing the pinned MoGe V2 source without its
+       unrelated MoGe V3/demo dependency set."
+python -m pip install -r "$REPO_DIR/vision_service/requirements-moge.txt"
+
+echo "[3/3] Checking dependency consistency and required imports."
+python -m pip check
+export PYTHONPATH="$REPO_DIR:${PYTHONPATH:-}"
+python -m vision_service.dependency_smoke_test
+
+echo
+echo "Vision Service dependency checks passed."
 echo
 
 # ------------------------------------------------------------
-# 2. Launch the service
+# Launch the service.
 # ------------------------------------------------------------
 
-echo "[2/2] Starting inference service."
-export PYTHONPATH="$REPO_DIR:${PYTHONPATH:-}"
+echo "Starting the Vision Service."
 export REPO_DIR
 export TUNNEL
 
