@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 from pathlib import Path
 
 import numpy as np
 import requests
+from PIL import Image
 
 from benchmarks.ablation.base import Item
 from benchmarks.ablation.variants import Predictions
@@ -34,6 +36,19 @@ def predictions_from_endpoint(
     if not labels:
         labels = item.id.split("/", 1)[-1].replace("_", " ").strip()
 
+    api_token = os.environ.get("VISION_API_TOKEN", "").strip()
+    if not api_token:
+        raise ValueError("VISION_API_TOKEN is required for the Vision Service.")
+
+    try:
+        with Image.open(item.rgb_path) as source_image:
+            media_type = Image.MIME.get(source_image.format)
+    except Exception as exc:
+        raise ValueError("Benchmark image could not be inspected.") from exc
+
+    if media_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise ValueError("Benchmark image format is not supported by the Vision Service.")
+
     data = {
         "labels": labels,
         "include_arrays": "true",
@@ -42,8 +57,9 @@ def predictions_from_endpoint(
     with open(item.rgb_path, "rb") as image_file:
         response = requests.post(
             endpoint,
-            files={"file": (Path(item.rgb_path).name, image_file, "image/png")},
+            files={"file": (Path(item.rgb_path).name, image_file, media_type)},
             data=data,
+            headers={"x-api-token": api_token},
             timeout=timeout_s,
         )
 
