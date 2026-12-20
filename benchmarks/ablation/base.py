@@ -1,35 +1,8 @@
-"""
-Adapter interface for the volume ablation harness.
+"""Dataset adapter contracts for standalone image and depth diagnostics.
 
-The harness runs nine volume-estimation variants (A through I)
-per food item. Each variant swaps one or more pipeline inputs
-(depth, mask, dilation, scale) for a known reference value.
-
-Two goals:
-
-1. Isolate the contribution of each input to the total volume
-   error: depth, mask, formula, dilation constant, scale
-   sensitivity, mask-edge sensitivity.
-2. Produce one CSV table with one row per item and one column
-   per variant. Ratios A/D, B/D, ... I/D show which input
-   contributes most.
-
-The harness knows nothing about any specific dataset. Each
-dataset provides an Adapter subclass. The adapter returns a
-list of Item objects; everything else is common.
-
-Datasets currently planned:
-
-- MetaFood3D: Blender-rendered RGB + depth + transforms.json,
-  with ground-truth volume in the bundled Excel. The depth is
-  Blender's, the mask is derived from depth, the volume is from
-  a 3D scan. All three inputs have ground truth.
-
-- SimpleFood45: real phone photos with ground-truth weight and
-  volume, but no ground-truth depth, ground-truth mask, or
-  independently calibrated camera focal. The legacy ray-based
-  volume variants are therefore not runnable without an explicit
-  calibration; do not substitute a guessed focal value.
+Adapters expose only the ground-truth fields supplied by their dataset.
+Missing depth, masks, physical scale, or camera calibration remain missing;
+the adapter never fabricates a measurement to make an experiment runnable.
 """
 
 from __future__ import annotations
