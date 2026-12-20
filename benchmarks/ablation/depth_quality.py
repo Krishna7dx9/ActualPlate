@@ -73,7 +73,7 @@ class DepthQualityRow:
     verdict: str
 
 
-DepthPredictor = Callable  # (item) -> (depth_map, focal_length_px)
+DepthPredictor = Callable  # (item) -> (depth_map, dataset-calibrated focal or None)
 
 
 # ----------------------------------------------------------------------
@@ -85,7 +85,7 @@ def depth_pro_predictor(item):
     """
     Run Apple Depth Pro on the item's RGB render.
 
-    Returns (depth_map, focal_length_px).
+    Returns (depth_map, focal_length_px) for the standalone Depth Pro diagnostic.
 
     Requires the checkpoint at /content/ml-depth-pro/checkpoints/depth_pro.pt
     and chdirs into /content/ml-depth-pro so Depth Pro's hardcoded
@@ -126,7 +126,7 @@ def depth_pro_predictor(item):
 
 
 def remote_predictor(item):
-    """Fetch depth and masks; any benchmark calibration comes from the dataset."""
+    """Fetch depth/masks; return only independently supplied dataset calibration."""
     from benchmarks.ablation.remote import predictions_from_endpoint
 
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
