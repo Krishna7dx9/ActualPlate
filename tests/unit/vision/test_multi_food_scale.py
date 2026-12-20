@@ -51,7 +51,6 @@ def mock_inference_result():
         foods=[food1, food2],
         image_width=500,
         image_height=500,
-        focal_length_px=800.0,
         depth_unit="meters",
         depth_map=np.tile(np.linspace(1.0, 2.0, 500, dtype=np.float32), (500, 1)), 
         masks=[mask1, mask2]
