@@ -70,19 +70,24 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
 
     assert [event["step"] for event in events] == [
         "gemma", "gemma", "dino", "dino", "sam2",
-        "depth", "volume", "nutrition", "nutrition",
+        "depth", "volume", "nutrition", "nutrition", "complete",
     ]
 
-    final_event = events[-1]
+    final_event = next(event for event in events if "final" in event)
     final_payload = final_event["final"]
+    terminal_event = events[-1]
 
+    assert final_event["step"] == "nutrition"
     assert final_event["status"] == "done"
+    assert terminal_event["step"] == "complete"
+    assert terminal_event["status"] == "done"
+    assert terminal_event["outcome"] == "success"
     assert final_payload["total_detected"] == 1
     assert final_payload["vlm_output"] == detected_foods
     assert "mask_b64" not in final_payload["geometry"][0]
 
 
-def test_stream_upload_stops_when_no_food_is_detected(valid_image_bytes):
+def test_stream_upload_emits_terminal_no_food_outcome(valid_image_bytes):
     with (
         patch("backend.app.modules.food_analysis.service.recognize_foods", return_value=[]),
         patch("backend.app.modules.food_analysis.service.detect_geometry") as mock_geometry,
@@ -96,11 +101,15 @@ def test_stream_upload_stops_when_no_food_is_detected(valid_image_bytes):
 
     events = parse_sse_events(response.text)
 
-    assert len(events) == 2
-    assert [event["status"] for event in events] == ["running", "done"]
-    assert all(event["step"] == "gemma" for event in events)
+    assert [event["step"] for event in events] == [
+        "gemma",
+        "gemma",
+        "complete",
+    ]
+    assert events[-1]["status"] == "done"
+    assert events[-1]["outcome"] == "no_food"
+    assert "No food was detected" in events[-1]["message"]
     mock_geometry.assert_not_called()
-
 
 
 def test_stream_upload_reports_safe_food_recognition_failure(valid_image_bytes):
@@ -119,7 +128,9 @@ def test_stream_upload_reports_safe_food_recognition_failure(valid_image_bytes):
 
     events = parse_sse_events(response.text)
     assert response.status_code == 200
-    assert events[-1]["step"] == "gemma"
+    assert events[-1]["step"] == "error"
+    assert events[-1]["stage"] == "gemma"
+    assert events[-1]["code"] == "food_recognition_unavailable"
     assert events[-1]["status"] == "error"
     assert "temporarily unavailable" in events[-1]["message"]
     assert "private provider details" not in response.text
@@ -146,11 +157,81 @@ def test_stream_upload_reports_safe_vision_service_failure(valid_image_bytes):
 
     events = parse_sse_events(response.text)
     assert response.status_code == 200
-    assert events[-1]["step"] == "dino"
+    assert events[-1]["step"] == "error"
+    assert events[-1]["stage"] == "dino"
+    assert events[-1]["code"] == "vision_service_unavailable"
     assert events[-1]["status"] == "error"
     assert "temporarily unavailable" in events[-1]["message"]
     assert "private endpoint details" not in response.text
 
+
+
+
+
+def test_stream_upload_reports_safe_preview_failure(valid_image_bytes):
+    detected_foods = [{"search_query": "pizza"}]
+    foods_data = [{"label": "pizza", "volume_cm3": 120.0}]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.service.recognize_foods",
+            return_value=detected_foods,
+        ),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            return_value={"foods": foods_data, "depth_b64": "depth"},
+        ),
+        patch(
+            "backend.app.modules.food_analysis.streaming._build_previews",
+            side_effect=RuntimeError("private preview details"),
+        ),
+    ):
+        response = client.post(
+            "/upload-image-stream",
+            files={"file": ("meal.jpg", valid_image_bytes, "image/jpeg")},
+        )
+
+    events = parse_sse_events(response.text)
+    assert events[-1]["step"] == "error"
+    assert events[-1]["stage"] == "preview"
+    assert events[-1]["code"] == "preview_generation_failed"
+    assert events[-1]["status"] == "error"
+    assert "private preview details" not in response.text
+
+
+def test_stream_upload_reports_safe_nutrition_failure(valid_image_bytes):
+    detected_foods = [{"search_query": "pizza"}]
+    foods_data = [{"label": "pizza", "volume_cm3": 120.0}]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.service.recognize_foods",
+            return_value=detected_foods,
+        ),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            return_value={"foods": foods_data, "depth_b64": "depth"},
+        ),
+        patch(
+            "backend.app.modules.food_analysis.streaming._build_previews",
+            return_value=("detection", "segmentation"),
+        ),
+        patch(
+            "backend.app.modules.food_analysis.service.build_nutrition_results",
+            side_effect=RuntimeError("private nutrition details"),
+        ),
+    ):
+        response = client.post(
+            "/upload-image-stream",
+            files={"file": ("meal.jpg", valid_image_bytes, "image/jpeg")},
+        )
+
+    events = parse_sse_events(response.text)
+    assert events[-1]["step"] == "error"
+    assert events[-1]["stage"] == "nutrition"
+    assert events[-1]["code"] == "nutrition_processing_failed"
+    assert events[-1]["status"] == "error"
+    assert "private nutrition details" not in response.text
 
 
 def test_build_previews_skips_invalid_masks_and_keeps_valid_masks():

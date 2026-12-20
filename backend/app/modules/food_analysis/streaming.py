@@ -144,8 +144,13 @@ def _build_previews(image_bytes: bytes, foods_data: list[dict]) -> tuple[str, st
     return _encode_jpeg(detection_preview), _encode_jpeg(segmentation_preview)
 
 
+def _error_event(stage: str, code: str, message: str) -> str:
+    """Build a terminal error event without exposing internal exception details."""
+    return _event("error", "error", message, stage=stage, code=code)
+
+
 async def process_image_stream(image: ValidatedImage):
-    """Stream analysis progress while keeping blocking work off the event loop."""
+    """Stream progress and always finish with a success, no-food, or error outcome."""
     yield _event("gemma", "running", "Gemma is analyzing...")
 
     try:
@@ -155,10 +160,21 @@ async def process_image_stream(image: ValidatedImage):
             "Streaming food recognition failed",
             extra={"event": "stream_food_recognition_failed"},
         )
-        yield _event(
+        yield _error_event(
             "gemma",
-            "error",
+            "food_recognition_unavailable",
             "Food recognition service is temporarily unavailable.",
+        )
+        return
+    except Exception:
+        logger.exception(
+            "Unexpected streaming food recognition failure",
+            extra={"event": "stream_food_recognition_unexpected"},
+        )
+        yield _error_event(
+            "gemma",
+            "food_recognition_failed",
+            "Food recognition could not be completed. Please try again.",
         )
         return
 
@@ -170,6 +186,12 @@ async def process_image_stream(image: ValidatedImage):
     )
 
     if not detected_foods:
+        yield _event(
+            "complete",
+            "done",
+            "No food was detected in this image.",
+            outcome="no_food",
+        )
         return
 
     yield _event("dino", "running", "Running DINO, SAM2, and 3D Math...")
@@ -187,10 +209,21 @@ async def process_image_stream(image: ValidatedImage):
             "Streaming vision analysis failed",
             extra={"event": "stream_vision_service_failed"},
         )
-        yield _event(
+        yield _error_event(
             "dino",
-            "error",
+            "vision_service_unavailable",
             "Vision analysis service is temporarily unavailable.",
+        )
+        return
+    except Exception:
+        logger.exception(
+            "Unexpected streaming vision analysis failure",
+            extra={"event": "stream_vision_service_unexpected"},
+        )
+        yield _error_event(
+            "dino",
+            "vision_analysis_failed",
+            "Vision analysis could not be completed. Please try again.",
         )
         return
 
@@ -202,14 +235,14 @@ async def process_image_stream(image: ValidatedImage):
             image.content,
             foods_data,
         )
-    except (ValueError, cv2.error):
+    except Exception:
         logger.exception(
             "Streaming image preview generation failed",
             extra={"event": "stream_preview_generation_failed"},
         )
-        yield _event(
+        yield _error_event(
             "preview",
-            "error",
+            "preview_generation_failed",
             "Unable to generate image previews.",
         )
         return
@@ -236,21 +269,40 @@ async def process_image_stream(image: ValidatedImage):
     yield _event("volume", "done", "Volume calculated")
     yield _event("nutrition", "running", "Fetching FatSecret...")
 
-    nutrition_results = await run_in_threadpool(
-        service.build_nutrition_results,
-        detected_foods,
-        foods_data,
-    )
-    final_payload = service.build_response(
-        detected_foods,
-        foods_data,
-        nutrition_results,
-        strip_masks=True,
-    )
+    try:
+        nutrition_results = await run_in_threadpool(
+            service.build_nutrition_results,
+            detected_foods,
+            foods_data,
+        )
+        final_payload = service.build_response(
+            detected_foods,
+            foods_data,
+            nutrition_results,
+            strip_masks=True,
+        )
+    except Exception:
+        logger.exception(
+            "Streaming nutrition processing failed",
+            extra={"event": "stream_nutrition_processing_failed"},
+        )
+        yield _error_event(
+            "nutrition",
+            "nutrition_processing_failed",
+            "Nutrition analysis could not be completed. Please try again.",
+        )
+        return
 
+    # Keep the existing final payload on the nutrition event for current clients.
     yield _event(
         "nutrition",
         "done",
         "Complete",
         final=final_payload,
+    )
+    yield _event(
+        "complete",
+        "done",
+        "Analysis completed.",
+        outcome="success",
     )
