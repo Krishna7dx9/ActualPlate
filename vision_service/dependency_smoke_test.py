@@ -15,7 +15,7 @@ def main() -> int:
     import numpy
     import scipy
     import torch
-    import transformers
+    from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
     from moge.model.v2 import MoGeModel
     from sam2.sam2_image_predictor import SAM2ImagePredictor
 
@@ -46,7 +46,7 @@ def main() -> int:
     print(f"NumPy: {numpy.__version__}")
     print(f"SciPy: {scipy.__version__}")
     print(f"OpenCV: {cv2.__version__}")
-    print(f"Transformers: {transformers.__version__}")
+    print(f"GroundingDINO Transformers API: {AutoModelForZeroShotObjectDetection.__name__}, {AutoProcessor.__name__}")
     print(f"MoGe V2 import: {MoGeModel.__module__}")
     print(f"SAM2 predictor import: {SAM2ImagePredictor.__name__}")
     print(f"MoGe model ID: {MOGE_MODEL_ID}")
