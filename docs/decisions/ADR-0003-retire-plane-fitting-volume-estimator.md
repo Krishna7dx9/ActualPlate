@@ -54,12 +54,14 @@ single-RGB-image production contract:
   support plane. The implementation searched an 8-pixel dilated mask and a
   wider 60-pixel ring, fell back to all background pixels, and still required
   at least 200 candidate background points.
-- Its support-plane fit used 300 RANSAC samples, a fixed 5 mm inlier threshold,
-  SVD refinement, and a minimum support ratio of 0.25. These are assumptions
-  about a sufficiently planar, visible support surface, not guarantees from
-  arbitrary food photographs.
-- It required at least 50 valid food pixels and at least 50 rays intersecting
-  the fitted plane in a valid positive-volume configuration.
+- Its support-plane fit used up to 5,000 sampled background points,
+  300 RANSAC iterations, an adaptive MAD-based refinement threshold
+  `max(0.015 m, 3 × 1.4826 × MAD)`, SVD refinement when at least 100
+  inliers were available, and a minimum support ratio of 0.25. These are
+  assumptions about a sufficiently planar, visible support surface, not
+  guarantees from arbitrary food photographs.
+- It required at least 200 candidate support pixels, at least 50 valid food
+  pixels, and at least 50 valid positive-volume ray intersections.
 - It integrated camera rays to a fitted surface, so its result depended on
   camera calibration and support-surface selection even though the active
   application calculation does not use either input.
