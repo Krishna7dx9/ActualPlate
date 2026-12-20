@@ -70,9 +70,14 @@ ActualPlate/
 │
 ├── backend/
 │   └── app/
-│       ├── api/
-│       ├── nutrition/
-│       └── services/
+│       ├── integrations/
+│       ├── modules/
+│       │   ├── food_analysis/
+│       │   ├── health/
+│       │   └── nutrition/
+│       ├── observability/
+│       ├── config.py
+│       └── main.py
 │
 ├── vision_service/
 │   ├── detection/
