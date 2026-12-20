@@ -35,7 +35,7 @@ def read_exif(path: Path) -> dict:
 
 def focal_px_from_exif(exif: dict):
     """
-    Return (f_px_35mm_equiv, f_px_actual_mm_derived) or (None, None).
+    Return (estimated_35mm_equivalent_focal_px, raw_focal_length_mm).
     """
     f35 = exif.get("FocalLengthIn35mmFilm")
     f_mm = exif.get("FocalLength")
@@ -53,10 +53,9 @@ def focal_px_from_exif(exif: dict):
 
     f_px_mm = None
     if f_mm:
-        # Need sensor width to convert. Assume a typical 1/1.7" sensor
-        # width is unknown, so this branch is approximate. We report
-        # it but do not trust it for absolute scale.
-        f_px_mm = float(f_mm)  # raw value, in mm
+        # Raw millimetres only. Sensor dimensions and crop information
+        # are required before this can be converted to pixel focal length.
+        f_px_mm = float(f_mm)
 
     return f_px_35, f_px_mm
 
