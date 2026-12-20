@@ -51,7 +51,13 @@ inference result.
 ## MoGe-2 geometry contract
 
 The Vision Service uses the MoGe-2 V2 model configured by
-`MOGE_MODEL_ID`. Its `infer()` output depth map and validity mask use the
+`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The former
+`Ruicheng/moge-2-vitl-normal` Hugging Face repository was migrated and its
+weights removed. The Hugging Face model card identifies the current weights
+as CC BY-NC-SA 4.0 (non-commercial use only); review that license before
+commercial deployment.
+
+Its `infer()` output depth map and validity mask use the
 input image's spatial dimensions. The depth map is metric depth in metres;
 the model also returns normalized camera intrinsics, but the production
 application does not consume or convert those intrinsics.
