@@ -19,8 +19,8 @@ review date, and approval before release.
 
 ## Required verification before deployment
 
-- [ ] Clean environment installation using `vision_service/requirements.txt`
-      and `vision_service/requirements-moge.txt`.
+- [ ] Clean environment installation using `vision_service/requirements.txt` and the pinned MoGe V2 `pip
+      install --no-deps` command in `vision_service/bootstrap.sh`.
 - [ ] `python -m pip check` passes.
 - [ ] `python -m vision_service.dependency_smoke_test` passes.
 - [ ] On the target deployment host, run
