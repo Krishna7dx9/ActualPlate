@@ -8,13 +8,12 @@ import numpy as np
 import torch
 from PIL import Image
 
+from vision_service.config import SHOW_VISUALIZATIONS
 from vision_service.modules.food_analysis.contracts import (
     is_finite_number,
     is_positive_finite_number,
     validate_inference_result,
 )
-
-from vision_service.config import SHOW_VISUALIZATIONS
 from vision_service.modules.food_analysis.inference.models import (
     ModelInitializationError,
     ensure_models_loaded,
@@ -154,8 +153,9 @@ def detect_and_measure(
         raise InferenceStageError("input", "At least one food label is required.")
 
     try:
-        with Image.open(BytesIO(image_bytes)) as uploaded_image:
-            image = uploaded_image.convert("RGB")
+        with BytesIO(image_bytes) as image_buffer:
+            with Image.open(image_buffer) as uploaded_image:
+                image = uploaded_image.convert("RGB")
     except Exception as exc:
         raise InferenceStageError("input", "Unable to decode the source image.") from exc
 
