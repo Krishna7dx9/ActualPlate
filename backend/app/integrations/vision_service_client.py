@@ -64,13 +64,15 @@ def _validate_foods_response(
 class VisionServiceClient:
     def __init__(self):
         self.endpoint = os.getenv("VISION_INFERENCE_ENDPOINT", "").rstrip("/")
-        self.api_token = os.getenv("VISION_API_TOKEN")
-        self.timeout = get_vision_service_timeouts()
+        self.api_token = os.getenv("VISION_API_TOKEN", "").strip()
 
         if not self.api_token:
             raise ValueError(
-                "VISION_API_TOKEN must be set for the backend to call the vision worker."
+                "Required environment variable VISION_API_TOKEN is not configured "
+                "for the Backend-to-Vision-Service connection."
             )
+
+        self.timeout = get_vision_service_timeouts()
 
     def detect(
         self,
