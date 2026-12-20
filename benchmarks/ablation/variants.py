@@ -5,10 +5,14 @@ Each variant is a function that takes one Item (from a dataset
 adapter) plus any already-computed predictions and returns the
 volume in cm^3 for that variant.
 
+These are experimental variants for the legacy ray-based
+estimate_volume_cm3 function. They do not implement the active
+production diameter/thickness volume calculation.
+
 The variants differ only in which inputs they feed to
 estimate_volume_cm3:
 
-    A  Depth Pro depth     + SAM2 mask           (current pipeline)
+    A  predicted depth    + predicted mask       (requires dataset focal calibration)
     B  GT depth            + SAM2 mask
     C  Depth Pro depth     + GT mask
     D  GT depth            + GT mask             (residual test)
@@ -56,8 +60,9 @@ class Predictions:
     """
     Predictions produced by the ML pipeline for one image.
 
-    These come from running Depth Pro and SAM2 on the actual
-    image. They are what the "A" variant uses.
+    Depth and mask from the selected experimental predictor.
+    The focal value is an independently supplied dataset calibration
+    expressed on the same pixel grid, never MoGe's inferred intrinsics.
 
     The harness runs the pipeline once per item and passes the
     result here. All nine variants then reuse these predictions
@@ -107,7 +112,7 @@ def _run(
 
 
 def variant_A(item: Item, pred: Predictions) -> float:
-    """A: current pipeline. Depth Pro + SAM2."""
+    """A: experimental predicted depth and mask with dataset calibration."""
     return _run(pred.depth_map, pred.mask, pred.focal_length_px)
 
 
@@ -119,7 +124,7 @@ def variant_B(item: Item, pred: Predictions) -> float:
 
 
 def variant_C(item: Item, pred: Predictions) -> float:
-    """C: Depth Pro depth + GT mask."""
+    """C: experimental predicted depth + GT mask."""
     if item.gt_mask is None:
         raise ValueError("C requires gt_mask")
     return _run(pred.depth_map, item.gt_mask, pred.focal_length_px)
