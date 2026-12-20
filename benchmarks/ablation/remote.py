@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,6 @@ import requests
 from PIL import Image
 
 from benchmarks.ablation.base import Item
-from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
