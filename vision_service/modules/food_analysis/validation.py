@@ -2,7 +2,6 @@ import io
 import json
 import warnings
 
-from fastapi import HTTPException
 from PIL import Image, UnidentifiedImageError
 
 from vision_service.config import MAX_FOOD_LABEL_LENGTH, SUPPORTED_MEDIA_TYPES
@@ -10,25 +9,34 @@ from vision_service.modules.food_analysis.contracts import is_positive_finite_nu
 from vision_service.modules.food_analysis.types import ScaleMap
 
 
+class VisionInputValidationError(ValueError):
+    """Framework-independent validation failure with an HTTP mapping."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(detail)
+
+
 def parse_food_labels(raw_labels: str) -> list[str]:
     """Parse the existing comma-delimited food-label request field."""
     labels = [label.strip() for label in raw_labels.split(",") if label.strip()]
     if not labels:
-        raise HTTPException(status_code=400, detail="No labels provided.")
+        raise VisionInputValidationError(status_code=400, detail="No labels provided.")
     if any(
         len(label) > MAX_FOOD_LABEL_LENGTH
         or not label.isprintable()
         or "," in label
         for label in labels
     ):
-        raise HTTPException(status_code=400, detail="Food labels contain an invalid value.")
+        raise VisionInputValidationError(status_code=400, detail="Food labels contain an invalid value.")
     return labels
 
 
 def validate_scale_map(parsed_scale_map: object) -> ScaleMap:
     """Validate and normalize optional per-food physical measurements."""
     if not isinstance(parsed_scale_map, dict):
-        raise HTTPException(status_code=400, detail="scale_map must be a JSON object.")
+        raise VisionInputValidationError(status_code=400, detail="scale_map must be a JSON object.")
 
     validated: ScaleMap = {}
     for label, measurements in parsed_scale_map.items():
@@ -39,7 +47,7 @@ def validate_scale_map(parsed_scale_map: object) -> ScaleMap:
             or not normalized_label.isprintable()
             or not isinstance(measurements, dict)
         ):
-            raise HTTPException(
+            raise VisionInputValidationError(
                 status_code=400,
                 detail="scale_map contains an invalid food entry.",
             )
@@ -52,7 +60,7 @@ def validate_scale_map(parsed_scale_map: object) -> ScaleMap:
             elif is_positive_finite_number(value):
                 normalized[key] = float(value)
             else:
-                raise HTTPException(
+                raise VisionInputValidationError(
                     status_code=400,
                     detail=(
                         "scale_map measurements must be positive finite "
@@ -71,7 +79,7 @@ def parse_scale_map(raw_scale_map: str | None) -> ScaleMap:
     try:
         parsed = json.loads(raw_scale_map)
     except json.JSONDecodeError as exc:
-        raise HTTPException(
+        raise VisionInputValidationError(
             status_code=400,
             detail="Invalid scale_map JSON format.",
         ) from exc
@@ -89,12 +97,12 @@ def validate_uploaded_image(
             with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
                 actual_media_type = SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
                 if actual_media_type != declared_media_type:
-                    raise HTTPException(
+                    raise VisionInputValidationError(
                         status_code=415,
                         detail="Image content does not match the declared media type.",
                     )
                 if getattr(uploaded_image, "n_frames", 1) != 1:
-                    raise HTTPException(
+                    raise VisionInputValidationError(
                         status_code=415,
                         detail="Animated images are not supported.",
                     )
@@ -103,7 +111,7 @@ def validate_uploaded_image(
             # verify() checks structure; load() forces a complete pixel decode.
             with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
                 uploaded_image.load()
-    except HTTPException:
+    except VisionInputValidationError:
         raise
     except (
         Image.DecompressionBombError,
@@ -113,7 +121,7 @@ def validate_uploaded_image(
         SyntaxError,
         ValueError,
     ) as exc:
-        raise HTTPException(
+        raise VisionInputValidationError(
             status_code=400,
             detail="Uploaded file is not a valid image.",
         ) from exc

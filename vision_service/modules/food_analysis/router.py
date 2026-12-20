@@ -9,6 +9,7 @@ from vision_service.modules.food_analysis import service
 from vision_service.modules.food_analysis.auth import check_auth
 from vision_service.modules.food_analysis.validation import (
     SUPPORTED_MEDIA_TYPES,
+    VisionInputValidationError,
     parse_food_labels,
     parse_scale_map,
     validate_uploaded_image,
@@ -42,9 +43,19 @@ async def detect(
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    await run_in_threadpool(validate_uploaded_image, image_bytes, declared_media_type)
-    food_labels = parse_food_labels(labels)
-    parsed_scale_map = parse_scale_map(scale_map)
+    try:
+        await run_in_threadpool(
+            validate_uploaded_image,
+            image_bytes,
+            declared_media_type,
+        )
+        food_labels = parse_food_labels(labels)
+        parsed_scale_map = parse_scale_map(scale_map)
+    except VisionInputValidationError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.detail,
+        ) from exc
 
     try:
         response_data = await service.analyze_food_image(
