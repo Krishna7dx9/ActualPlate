@@ -2,7 +2,9 @@
 Dump the RANSAC sample: pixel count, depth stats, distance from mask.
 Prints every stage so silence is unambiguous.
 """
+import argparse
 import base64, io, os, time
+import math
 from pathlib import Path
 import numpy as np
 import requests
@@ -37,7 +39,13 @@ def post(url, files, data, attempts=6):
     raise last
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Dump depth-plane samples using an explicit camera calibration.")
+    parser.add_argument("--focal-px", type=float, required=True, help="Independently calibrated focal length in original-image pixels.")
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.focal_px) or args.focal_px <= 0:
+        parser.error("--focal-px must be positive and finite")
+
     print("[1/6] reading environment", flush=True)
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
     if not endpoint:
@@ -65,22 +73,28 @@ def main():
     depth = decode_npz(body["depth_map_b64"]).astype(np.float32)
     mask = decode_npz(body["foods"][0]["mask_b64"]).astype(bool)
     img_w = body["image_width"]
-    focal = body["focal_length_px"]
+    focal = args.focal_px
     print(f"  depth {depth.shape} mask px {int(mask.sum())}", flush=True)
 
     print("[5/6] computing scales", flush=True)
     scale = depth.shape[1] / float(img_w)
     dil_8 = max(1, int(round(8 * scale)))
     dil_60 = max(1, int(round(60 * scale)))
-    plate_depth = float(np.median(depth[mask]))
+    valid_food_depth = depth[mask]
+    valid_food_depth = valid_food_depth[np.isfinite(valid_food_depth) & (valid_food_depth > 0)]
+    if valid_food_depth.size == 0:
+        raise ValueError("No valid MoGe depth pixels overlap the food mask.")
+    plate_depth = float(np.median(valid_food_depth))
+    if not np.isfinite(plate_depth) or plate_depth <= 0:
+        raise ValueError("Food depth must be positive and finite.")
     px_per_m = focal * scale / plate_depth
 
     print(f"  image width:      {img_w}")
     print(f"  scale:            {scale:.4f}")
-    print(f"  focal orig px:    {focal:.1f}")
-    print(f"  focal array px:   {focal * scale:.1f}")
+    print(f"  supplied calibration (original px): {focal:.1f}")
+    print(f"  calibration on array grid (px): {focal * scale:.1f}")
     print(f"  plate depth:      {plate_depth:.4f} m")
-    print(f"  px per meter:     {px_per_m:.0f}")
+    print(f"  px per meter (using supplied calibration): {px_per_m:.0f}")
     print(f"  dil_8  = {dil_8} px  = {dil_8 / px_per_m * 1000:.1f} mm", flush=True)
     print(f"  dil_60 = {dil_60} px = {dil_60 / px_per_m * 1000:.1f} mm", flush=True)
 
