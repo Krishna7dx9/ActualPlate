@@ -42,7 +42,7 @@ def validate_inference_result(result: InferenceResult) -> None:
         not isinstance(result.depth_map, np.ndarray)
         or result.depth_map.ndim != 2
         or result.depth_map.shape != (result.image_height, result.image_width)
-        or not np.issubdtype(result.depth_map.dtype, np.number)
+        or not np.issubdtype(result.depth_map.dtype, np.floating)
     ):
         raise ValueError("Inference depth map has an invalid shape or type.")
 

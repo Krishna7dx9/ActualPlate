@@ -2,7 +2,6 @@ import asyncio
 import threading
 from weakref import WeakKeyDictionary
 
-import numpy as np
 from starlette.concurrency import run_in_threadpool
 
 from vision_service.config import VISION_MAX_CONCURRENT_INFERENCES
@@ -80,8 +79,16 @@ def build_detection_response(
             "mask_pixels": food.mask_pixels,
             "depth_m": food.depth_m,
             "bbox": getattr(food, "bbox", None),
-            "mask_b64": getattr(food, "mask_b64", None),
         }
+
+        if include_arrays:
+            mask_payload = serialization.encode_npz(
+                serialization.downsample_mask(mask)
+            )
+        else:
+            mask_payload = serialization.encode_mask_png(mask)
+
+        food_record["mask_b64"] = mask_payload
 
         if thickness_cm is not None and diameter_cm is not None:
             food_record.update(
@@ -102,9 +109,6 @@ def build_detection_response(
                 }
             )
 
-        if include_arrays:
-            mask_array = serialization.downsample_u8(np.asarray(mask, dtype=np.uint8))
-            food_record["mask_b64"] = serialization.encode_npz(mask_array)
         foods.append(food_record)
 
     if result.depth_map is None:
@@ -128,9 +132,7 @@ def build_detection_response(
         if result.depth_map is None:
             response["depth_map_b64"] = None
         else:
-            depth_array = serialization.downsample_f32(
-                np.asarray(result.depth_map, dtype=np.float32)
-            )
+            depth_array = serialization.downsample_depth(result.depth_map)
             response["depth_map_b64"] = serialization.encode_npz(depth_array)
     return response
 

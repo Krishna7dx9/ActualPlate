@@ -71,39 +71,90 @@ def visualize_depth(depth_map) -> None:
     plt.show()
 
 
+def _validate_depth_for_visualization(depth_map: np.ndarray) -> np.ndarray:
+    if (
+        not isinstance(depth_map, np.ndarray)
+        or depth_map.ndim != 2
+        or depth_map.size == 0
+        or not np.issubdtype(depth_map.dtype, np.floating)
+    ):
+        raise ValueError("Depth visualization requires a non-empty 2D floating-point map.")
+
+    if np.isinf(depth_map).any():
+        raise ValueError("Depth visualization does not accept infinite depth values.")
+
+    valid_depth = np.isfinite(depth_map)
+    if not valid_depth.any() or np.any(depth_map[valid_depth] <= 0):
+        raise ValueError("Depth visualization requires positive finite depth or NaN unknowns.")
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        depth = depth_map.astype(np.float32, copy=True)
+
+    converted_valid = np.isfinite(depth)
+    if (
+        np.isinf(depth).any()
+        or not np.array_equal(valid_depth, converted_valid)
+        or np.any(depth[converted_valid] <= 0)
+    ):
+        raise ValueError("Depth values cannot be represented safely for visualization.")
+
+    return depth
+
+
 def create_depth_preview(
     depth_map: np.ndarray,
     masks: list[np.ndarray],
 ) -> np.ndarray:
-    """Create the colorized depth preview returned by the existing API."""
-    depth = np.nan_to_num(
-        np.asarray(depth_map).copy(),
-        nan=0.0,
-        posinf=0.0,
-        neginf=0.0,
-    )
-    combined_mask = np.zeros_like(depth, dtype=bool)
+    """Create a colorized preview without modifying or replacing raw depth.
+
+    NaN pixels represent unknown depth and are rendered black. Depth values
+    used for display normalization are selected from valid food pixels when
+    enough are available, otherwise from all valid pixels.
+    """
+    depth = _validate_depth_for_visualization(depth_map)
+
+    if not isinstance(masks, (list, tuple)):
+        raise ValueError("Depth visualization masks must be a list or tuple.")
+
+    combined_mask = np.zeros(depth.shape, dtype=bool)
     for mask in masks:
-        if mask.shape == depth.shape:
-            combined_mask |= mask
+        if (
+            not isinstance(mask, np.ndarray)
+            or mask.ndim != 2
+            or mask.dtype != np.bool_
+            or mask.shape != depth.shape
+            or mask.size == 0
+            or not np.any(mask)
+        ):
+            raise ValueError("Depth visualization mask has an invalid shape or value type.")
+        combined_mask |= mask
 
-    food_depths = depth[combined_mask]
-    if len(food_depths) > 100:
-        lower, upper = np.percentile(food_depths, [1, 99])
+    valid_depth = np.isfinite(depth)
+    food_sample = depth[combined_mask & valid_depth]
+    if food_sample.size > 100:
+        sample = food_sample
     else:
-        valid_depths = depth[depth > 0]
-        lower, upper = (
-            np.percentile(valid_depths, [1, 99])
-            if len(valid_depths) > 0
-            else (0, 1)
-        )
+        sample = depth[valid_depth]
 
-    depth = np.clip(depth, lower, upper)
-    depth_normalized = cv2.normalize(depth, None, 0, 255, cv2.NORM_MINMAX)
-    depth_uint8 = depth_normalized.astype(np.uint8)
-    depth_uint8 = cv2.bilateralFilter(depth_uint8, 9, 75, 75)
-    depth_color = cv2.applyColorMap(depth_uint8, cv2.COLORMAP_INFERNO)
-    depth_color[~combined_mask] = (
-        depth_color[~combined_mask] * 0.3
-    ).astype(np.uint8)
+    lower, upper = np.percentile(sample, [1, 99])
+    depth_uint8 = np.zeros(depth.shape, dtype=np.uint8)
+
+    if upper > lower:
+        clipped = np.clip(depth[valid_depth], lower, upper)
+        normalized = (clipped - lower) * (255.0 / (upper - lower))
+        depth_uint8[valid_depth] = np.rint(normalized).astype(np.uint8)
+
+    filtered = cv2.bilateralFilter(depth_uint8, 9, 75, 75)
+    filtered[~valid_depth] = 0
+    depth_color = cv2.applyColorMap(filtered, cv2.COLORMAP_INFERNO)
+
+    if masks:
+        background = ~combined_mask
+        depth_color[background] = (
+            depth_color[background].astype(np.float32) * 0.3
+        ).astype(np.uint8)
+
+    depth_color[~valid_depth] = 0
+    if depth_color.shape != (*depth.shape, 3) or depth_color.dtype != np.uint8:
+        raise ValueError("Depth visualization produced an invalid image.")
     return depth_color

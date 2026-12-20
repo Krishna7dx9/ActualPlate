@@ -34,11 +34,11 @@ def test_stream_upload_emits_expected_events_and_strips_masks(valid_image_bytes)
         "label": "pizza",
         "volume_cm3": 150.0,
         "bbox": [0, 0, 7, 7],
-        "mask_b64": base64.b64encode(b"fake-mask").decode("utf-8"),
+        "mask_b64": base64.b64encode(b"\x89PNG\r\n\x1a\nfake-mask").decode("utf-8"),
     }]
 
     image_array = np.zeros((8, 8, 3), dtype=np.uint8)
-    mask_array = np.zeros((8, 8), dtype=np.uint8)
+    mask_array = np.full((8, 8), 255, dtype=np.uint8)
     encoded_preview = np.frombuffer(b"fake-preview", dtype=np.uint8)
 
     with (
@@ -276,8 +276,8 @@ def test_build_previews_skips_invalid_masks_and_keeps_valid_masks():
     encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
     foods_data = [
         {"mask_b64": "not-base64!"},
-        {"mask_b64": base64.b64encode(b"not-an-image").decode("ascii")},
-        {"mask_b64": base64.b64encode(b"valid-mask").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"\x89PNG\r\n\x1a\nnot-an-image").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"\x89PNG\r\n\x1a\nvalid-mask").decode("ascii")},
     ]
 
     with (
@@ -333,7 +333,7 @@ def test_encode_jpeg_rejects_failed_or_empty_encoder_output(encode_result):
 def test_decode_preview_mask_skips_opencv_decode_errors():
     from backend.app.modules.food_analysis.streaming import _decode_preview_mask
 
-    valid_base64 = base64.b64encode(b"encoded-mask").decode("ascii")
+    valid_base64 = base64.b64encode(b"\x89PNG\r\n\x1a\nencoded-mask").decode("ascii")
     with patch(
         "backend.app.modules.food_analysis.streaming.cv2.imdecode",
         side_effect=cv2.error("decode failed"),
@@ -349,8 +349,8 @@ def test_build_previews_skips_resize_failure_and_processes_later_masks():
     full_mask = np.full((8, 8), 255, dtype=np.uint8)
     encoded_preview = np.frombuffer(b"preview", dtype=np.uint8)
     foods_data = [
-        {"mask_b64": base64.b64encode(b"small-mask").decode("ascii")},
-        {"mask_b64": base64.b64encode(b"full-mask").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"\x89PNG\r\n\x1a\nsmall-mask").decode("ascii")},
+        {"mask_b64": base64.b64encode(b"\x89PNG\r\n\x1a\nfull-mask").decode("ascii")},
     ]
 
     with (
@@ -374,3 +374,19 @@ def test_build_previews_skips_resize_failure_and_processes_later_masks():
     detection_preview = mock_imencode.call_args_list[0].args[1]
     segmentation_preview = mock_imencode.call_args_list[1].args[1]
     assert not np.array_equal(detection_preview, segmentation_preview)
+
+
+
+def test_vision_service_png_mask_round_trips_through_backend_preview_decoder():
+    from backend.app.modules.food_analysis.streaming import _decode_preview_mask
+    from vision_service.modules.food_analysis.serialization import encode_mask_png
+
+    mask = np.zeros((7, 9), dtype=np.bool_)
+    mask[2:6, 3:8] = True
+
+    decoded = _decode_preview_mask(encode_mask_png(mask))
+
+    assert decoded is not None
+    assert decoded.shape == mask.shape
+    assert decoded.dtype == np.uint8
+    assert np.array_equal(decoded, mask.astype(np.uint8) * 255)

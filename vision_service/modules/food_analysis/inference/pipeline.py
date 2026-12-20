@@ -32,7 +32,6 @@ from vision_service.modules.food_analysis.inference.types import (
     InferenceStageError,
     SegmentationBatch,
 )
-from vision_service.modules.food_analysis.serialization import encode_mask_png
 from vision_service.modules.food_analysis.types import FoodDetection, InferenceResult
 from vision_service.modules.food_analysis.visualization import (
     visualize_boxes,
@@ -130,7 +129,7 @@ def _validate_depth_estimate(
         not isinstance(depth_map, np.ndarray)
         or depth_map.ndim != 2
         or depth_map.shape != image_shape
-        or not np.issubdtype(depth_map.dtype, np.number)
+        or not np.issubdtype(depth_map.dtype, np.floating)
         or not np.isfinite(depth_map).any()
         or np.isinf(depth_map).any()
         or np.any(depth_map[np.isfinite(depth_map)] <= 0)
@@ -270,7 +269,6 @@ def detect_and_measure(
                     mask_pixels=int(np.count_nonzero(mask)),
                     depth_m=depth_stats,
                     bbox=[float(value) for value in detection.box],
-                    mask_b64=encode_mask_png(mask),
                 )
             )
             masks.append(mask)

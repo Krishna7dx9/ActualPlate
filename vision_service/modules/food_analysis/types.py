@@ -5,19 +5,18 @@ import numpy as np
 
 @dataclass
 class FoodDetection:
-    """One detected food item returned by the inference pipeline."""
+    """One numerical food detection assembled by the inference pipeline."""
 
     label: str
     score: float
     mask_pixels: int
     depth_m: dict[str, float | None]
     bbox: list[float] | None = None
-    mask_b64: str | None = None
 
 
 @dataclass
 class InferenceResult:
-    """Inference output, including arrays used by application processing.
+    """Inference output, including raw arrays for downstream processing.
 
     A missing depth map is valid only when detection returned no food items.
     This avoids fabricating a depth map when downstream model stages are
@@ -40,7 +39,6 @@ class InferenceResult:
                     "mask_pixels": food.mask_pixels,
                     "depth_m": food.depth_m,
                     "bbox": food.bbox,
-                    "mask_b64": food.mask_b64,
                 }
                 for food in self.foods
             ],
