@@ -12,7 +12,7 @@ from backend.app.modules.food_analysis.contracts import (
 from backend.app.modules.food_analysis.providers.food_recognition import detect_food
 from backend.app.modules.food_analysis.types import ValidatedImage
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
-from backend.app.modules.nutrition.formatter import format_nutrition_response
+from backend.app.modules.nutrition.nutrition_scaler import (\n    NutritionScalingError,\n    scale_nutrition_to_mass,\n)
 from backend.app.modules.nutrition.providers.fatsecret_client import (
     FatSecretError,
     search_food,
@@ -145,9 +145,17 @@ def build_nutrition_results(
             data = search_food(query)
 
             if isinstance(data, dict) and "error" not in data:
-                formatted = format_nutrition_response(data, mass)
-                if isinstance(formatted, dict) and "error" not in formatted:
-                    nutrition_results.append(formatted)
+                try:
+                    formatted = scale_nutrition_to_mass(data, mass_g=mass)
+                except NutritionScalingError:
+                    logger.warning(
+                        "Nutrition scaling rejected invalid provider data",
+                        extra={"event": "nutrition_scaling_failed"},
+                    )
+                    continue
+
+                # Only validated nutrition records may reach meal aggregation.
+                nutrition_results.append(formatted)
 
         except FatSecretError as exc:
             # Keep partial nutrition results, but preserve the provider failure

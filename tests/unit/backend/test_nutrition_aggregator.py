@@ -1,45 +1,93 @@
+import math
+
+import pytest
+
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
 
-def test_aggregate_multiple_foods():
-    # GIVEN: Two foods with known nutritional values
-    results = [
-        {"nutrition": {"calories": 100.5, "protein": 10, "fat": 5, "carbohydrate": 20, "sugar": 2, "fiber": 1}},
-        {"nutrition": {"calories": 200.0, "protein": 20, "fat": 10, "carbohydrate": 30, "sugar": 4, "fiber": 2}}
-    ]
-    
-    # WHEN: We aggregate them
-    total = aggregate_nutrition(results)
-    
-    # THEN: The math should add up perfectly and round to 2 decimals
-    assert total["calories"] == 300.5
-    assert total["protein"] == 30.0
-    assert total["fat"] == 15.0
-    assert total["carbohydrate"] == 50.0
-    assert total["sugar"] == 6.0
-    assert total["fiber"] == 3.0
 
-def test_aggregate_missing_keys():
-    # GIVEN: Foods with missing nutritional keys
+def test_aggregate_multiple_foods_including_sodium():
     results = [
-        {"nutrition": {"calories": 100}}, # Missing protein, fat, etc.
-        {"nutrition": {}}                 # Empty nutrition dict
+        {
+            "nutrition": {
+                "calories": 100.5,
+                "protein": 10,
+                "fat": 5,
+                "carbohydrate": 20,
+                "sugar": 2,
+                "fiber": 1,
+                "sodium": 120.5,
+            }
+        },
+        {
+            "nutrition": {
+                "calories": 200.0,
+                "protein": 20,
+                "fat": 10,
+                "carbohydrate": 30,
+                "sugar": 4,
+                "fiber": 2,
+                "sodium": 79.5,
+            }
+        },
     ]
-    
-    # WHEN: We aggregate them
+
     total = aggregate_nutrition(results)
-    
-    # THEN: Missing keys should default to 0 and not crash
+
+    assert total == {
+        "calories": 300.5,
+        "protein": 30.0,
+        "fat": 15.0,
+        "carbohydrate": 50.0,
+        "sugar": 6.0,
+        "fiber": 3.0,
+        "sodium": 200.0,
+    }
+
+
+def test_aggregate_missing_optional_nutrient_keys_as_zero():
+    total = aggregate_nutrition([{"nutrition": {"calories": 100}}, {"nutrition": {}}])
+
     assert total["calories"] == 100.0
     assert total["protein"] == 0.0
     assert total["fat"] == 0.0
+    assert total["sodium"] == 0.0
+
 
 def test_aggregate_empty_list():
-    # GIVEN: No foods detected
-    results = []
-    
-    # WHEN: We aggregate an empty list
-    total = aggregate_nutrition(results)
-    
-    # THEN: Everything should be 0
-    assert total["calories"] == 0
-    assert total["protein"] == 0
+    assert aggregate_nutrition([]) == {
+        "calories": 0,
+        "protein": 0,
+        "fat": 0,
+        "carbohydrate": 0,
+        "sugar": 0,
+        "fiber": 0,
+        "sodium": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    [-1, True, float("nan"), float("inf"), -float("inf"), "10", None],
+)
+def test_aggregator_rejects_invalid_nutrient_values(bad_value):
+    with pytest.raises(ValueError, match="calories"):
+        aggregate_nutrition([{"nutrition": {"calories": bad_value}}])
+
+
+@pytest.mark.parametrize(
+    "bad_result",
+    [None, "invalid", {}, {"nutrition": None}],
+)
+def test_aggregator_rejects_invalid_food_records(bad_result):
+    with pytest.raises(ValueError):
+        aggregate_nutrition([bad_result])
+
+
+def test_aggregator_rejects_overflowed_totals():
+    with pytest.raises(ValueError, match="calories"):
+        aggregate_nutrition(
+            [
+                {"nutrition": {"calories": 1e308}},
+                {"nutrition": {"calories": 1e308}},
+            ]
+        )
