@@ -45,9 +45,20 @@ and conversion into ActualPlate's internal nutrition contract.
   Millilitre servings are not treated as grams because volume-to-mass conversion
   requires a food-specific density. A record without a mass-based serving is
   rejected rather than assigned a fabricated weight.
-- The `/nutrition` service returns a structured safe error object when the
-  provider fails. Image-analysis enrichment keeps valid results from other
-  detected foods and records each provider failure using structured logs.
+- Standalone nutrition searches use `GET /nutrition/search?food=...`. The
+  application normalizes and validates the food-name query before calling the
+  provider, then returns the validated reference-serving nutrition without
+  scaling it to an estimated image portion.
+- Image analysis uses the same `scale_nutrition_to_mass()` function, supplying
+  the estimated food mass from volume and density. Invalid provider servings or
+  nutrient values are rejected before a result can reach meal aggregation.
+- Meal aggregation validates every nutrient as non-negative and finite and
+  includes sodium in the totals. Invalid records fail aggregation rather than
+  silently corrupting meal totals.
+- Provider failures are logged with structured, safe error codes and mapped to
+  controlled HTTP errors on the standalone search route. Image-analysis
+  enrichment keeps valid results from other detected foods and records each
+  provider failure using structured logs.
 
 ## Operational Boundaries
 

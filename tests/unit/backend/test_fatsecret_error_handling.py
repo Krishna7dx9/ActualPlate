@@ -53,7 +53,7 @@ def test_food_analysis_logs_typed_provider_error_and_continues_other_foods():
         ),
         patch.object(
             food_analysis_service,
-            "format_nutrition_response",
+            "scale_nutrition_to_mass",
             return_value={"food_name": "Beans", "mass_g": 45.0},
         ),
         patch.object(food_analysis_service.logger, "warning") as mock_warning,
