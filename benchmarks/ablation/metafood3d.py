@@ -326,12 +326,9 @@ class MetaFood3DAdapter(Adapter):
         # Larger value = farther. Normalize so 1.0 is the farthest.
         depth_m = (arr - v_min) / (v_max - v_min)   # 0 = nearest, 1 = farthest
 
-        # Blender Z-buffer: what we want is distance from the camera.
-        # Since the plate is the farthest surface at 1.0, food pixels
-        # (smaller) are closer. The volume engine expects depth in
-        # meters with smaller = closer. So we keep the map as-is but
-        # map it into a bounded relative proxy for shape/order diagnostics.
-        # This is not an inferred or calibrated camera/scene measurement.
+        # Preserve the ordering for depth-shape diagnostics only.
+        # The [0.9, 1.0] interval is a numerical normalization, not
+        # a measured or calibrated camera/scene depth scale.
         depth_m = 0.9 + 0.1 * depth_m
         return depth_m.astype(np.float32)
 
