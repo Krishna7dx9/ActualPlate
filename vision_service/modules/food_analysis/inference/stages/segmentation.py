@@ -28,8 +28,13 @@ def _normalize_mask(raw_mask: Any, image_shape: tuple[int, int]) -> np.ndarray:
             raise InferenceStageError("segmentation", "SAM2 returned multiple masks for one box.")
         mask = mask[0]
 
-    if mask.ndim != 2 or not np.issubdtype(mask.dtype, np.number) and mask.dtype != np.bool_:
-        raise InferenceStageError("segmentation", "SAM2 returned a mask with an invalid shape or type.")
+    is_boolean_mask = mask.dtype == np.bool_
+    is_numeric_mask = np.issubdtype(mask.dtype, np.number)
+    if mask.ndim != 2 or not (is_boolean_mask or is_numeric_mask):
+        raise InferenceStageError(
+            "segmentation",
+            "SAM2 returned a mask with an invalid shape or type.",
+        )
     if not np.isfinite(mask).all():
         raise InferenceStageError("segmentation", "SAM2 returned a non-finite mask.")
     if mask.dtype != np.bool_ and not np.isin(mask, (0, 1)).all():
