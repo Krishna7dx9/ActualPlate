@@ -3,9 +3,9 @@ Main loop for the volume ablation harness.
 
 For each item from the dataset adapter:
 
-    1. Run the ML pipeline once per item (Depth Pro + SAM2) to
+    1. Run the ML pipeline once per item (GroundingDINO + SAM2 + MoGe-2) to
        get Predictions. This requires a GPU and only runs on the
-       host that has it (Colab).
+       host that has it (remote Vision Service).
 
     2. Run all nine variants A..I using either Predictions or
        the ground truth stored in the Item.
@@ -13,11 +13,11 @@ For each item from the dataset adapter:
     3. Record the volume each variant produced, and compute the
        ratios against the ground-truth volume.
 
-The loop has no dependency on Colab. The Predictions are
-supplied by a caller (a Colab cell or a test harness). When
+The loop has no dependency on remote Vision Service. The Predictions are
+supplied by a caller (a remote Vision Service cell or a test harness). When
 Predictions cannot be computed, variants A, B, C still work
 because B and C only need the GT side; only A needs live
-Depth Pro + SAM2 output.
+GroundingDINO + SAM2 + MoGe-2 output.
 
 Two ways to use this module:
 
