@@ -22,10 +22,10 @@ estimate_volume_cm3:
     H  GT depth            + GT mask eroded 10 px
     I  GT depth            + GT mask eroded 20 px
 
-Variants A, B, C, D require running Depth Pro and/or SAM2. Those
-are GPU-bound and depend on the environment (Colab). They must
-be provided to this module as pre-computed predictions, not
-computed here.
+Variants A, B and C require pre-computed depth and/or segmentation
+outputs from the selected predictor. The production Vision Service
+uses GroundingDINO, SAM2 and MoGe-2. Model execution is provided by
+the caller; this module only evaluates the experimental variants.
 
 Variants E through I are pure post-processing of the ground
 truth. They need no models and no GPU.
@@ -61,12 +61,13 @@ class Predictions:
     Predictions produced by the ML pipeline for one image.
 
     Depth and mask from the selected experimental predictor.
-    The focal value is an independently supplied dataset calibration
-    expressed on the same pixel grid, never MoGe's inferred intrinsics.
+    Camera calibration is not prediction output. Experimental volume
+    variants read it only from Item.focal_length_px, which is populated
+    from independent dataset metadata. A model-estimated focal value is
+    never accepted by these variants.
 
-    The harness runs the pipeline once per item and passes the
-    result here. All nine variants then reuse these predictions
-    as the "predicted" side of the ablation.
+    The harness runs the selected predictor once per item and passes
+    only its depth and mask outputs here.
     """
     depth_map: np.ndarray       # (H, W) float32, meters
     mask: np.ndarray            # (H, W) bool
