@@ -114,7 +114,12 @@ def _kill_stale_uvicorn(port: int) -> None:
 
 
 def _wait_for_local_health(timeout_seconds: int = 30) -> bool:
-    url = f"http://127.0.0.1:{PORT}/health"
+    """Wait for the HTTP application, not model readiness.
+
+    Model readiness is exposed separately at /health/ready. The launcher
+    must not trigger a potentially long model download during process start.
+    """
+    url = f"http://127.0.0.1:{PORT}/health/live"
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:
         try:
@@ -170,7 +175,7 @@ def _start_cloudflare_tunnel() -> str:
 
 
 def _verify_tunnel(url: str, attempts: int = 10) -> bool:
-    health_url = f"{url}/health"
+    health_url = f"{url}/health/live"
     for attempt in range(1, attempts + 1):
         try:
             if requests.get(health_url, timeout=10).status_code == 200:
@@ -194,7 +199,10 @@ def launch(tunnel: bool = False) -> str | None:
     if not _wait_for_local_health():
         raise RuntimeError("Uvicorn did not become healthy on local port.")
 
-    print(f"Local service ready on http://{HOST}:{PORT}")
+    print(
+        f"Local API is live on http://{HOST}:{PORT}. "
+        "Model readiness is reported by /health/ready."
+    )
 
     if not tunnel:
         return None
@@ -204,10 +212,10 @@ def launch(tunnel: bool = False) -> str | None:
     print(f"Tunnel URL: {public_url}")
 
     if not _verify_tunnel(public_url):
-        raise RuntimeError(f"Tunnel not reachable at {public_url}/health")
+        raise RuntimeError(f"Tunnel not reachable at {public_url}/health/live")
 
     print("=" * 70)
-    print("ACTUALPLATE VISION SERVICE READY")
+    print("ACTUALPLATE VISION API REACHABLE")
     print("=" * 70)
     print(f"VISION_INFERENCE_ENDPOINT={public_url}")
     print("=" * 70)

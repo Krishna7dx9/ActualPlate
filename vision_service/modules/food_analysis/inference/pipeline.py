@@ -9,10 +9,8 @@ Runs the full detection pipeline on a single image:
       -> MoGe-2                   (metric depth map + focal length)
       -> per-food depth statistics
 
-Returns an InferenceResult: a dataclass that separates JSON-safe
-data from the internal arrays required by the volume engine.
-
-No HTTP or response construction. The food-analysis service owns the application use case.
+Returns an InferenceResult. HTTP handling and response construction belong
+to the food-analysis application service.
 """
 
 from __future__ import annotations
@@ -32,48 +30,45 @@ from vision_service.modules.food_analysis.visualization import (
     visualize_masks,
     visualize_depth,
 )
-
 from vision_service.modules.food_analysis.inference.models import (
-    DEVICE,
-    get_moge,
+    get_device,
     get_grounding_dino,
+    get_moge,
     get_sam2_predictor,
 )
 
 
+@torch.inference_mode()
 def detect_and_measure(
     image_bytes: bytes,
     labels: list[str],
     focal_px_override: float | None = None,
 ) -> InferenceResult:
-    """
-    Run the full inference pipeline on one image.
-    """
+    """Run the complete inference pipeline without autograd tracking."""
     if not labels:
         raise ValueError("At least one label is required.")
 
     processor, grounding_dino = get_grounding_dino()
     sam2_predictor = get_sam2_predictor()
     moge_model = get_moge()
+    device = get_device()
 
     with Image.open(BytesIO(image_bytes)) as uploaded_image:
         image = uploaded_image.convert("RGB")
 
     image_np = np.asarray(image).copy()
 
-    # --- Grounding DINO: image + text -> boxes + labels + scores.
+    # Grounding DINO: image + text -> boxes, labels and scores.
     inputs = processor(
         images=image,
         text=". ".join(labels) + ".",
         return_tensors="pt",
     )
     inputs = {
-        key: value.to(DEVICE) if torch.is_tensor(value) else value
+        key: value.to(device) if torch.is_tensor(value) else value
         for key, value in inputs.items()
     }
-
-    with torch.no_grad():
-        outputs = grounding_dino(**inputs)
+    outputs = grounding_dino(**inputs)
 
     detections = processor.post_process_grounded_object_detection(
         outputs,
@@ -90,9 +85,8 @@ def detect_and_measure(
     if SHOW_VISUALIZATIONS:
         visualize_boxes(image_np, boxes, detected_labels, scores)
 
-    # --- SAM2: image + boxes -> masks.
+    # SAM2: image + boxes -> masks.
     sam2_predictor.set_image(image_np)
-
     masks = []
     for box in boxes:
         mask_result, _, _ = sam2_predictor.predict(
@@ -104,22 +98,21 @@ def detect_and_measure(
     if SHOW_VISUALIZATIONS:
         visualize_masks(image_np, masks, boxes, detected_labels, scores)
 
-    # --- MoGe-2: image -> metric depth map + focal length.
-    # Convert image to tensor (BGR -> RGB is already done, just normalize and reshape)
-    image_tensor = torch.tensor(image_np / 255.0, dtype=torch.float32, device=DEVICE)
-    image_tensor = image_tensor.permute(2, 0, 1).unsqueeze(0) # Shape: (1, 3, H, W)
-
-    with torch.no_grad():
-        prediction = moge_model.infer(image_tensor)
+    # MoGe-2: image -> metric depth map + focal length.
+    image_tensor = torch.tensor(
+        image_np / 255.0,
+        dtype=torch.float32,
+        device=device,
+    )
+    image_tensor = image_tensor.permute(2, 0, 1).unsqueeze(0)
+    prediction = moge_model.infer(image_tensor)
 
     depth_map = prediction["depth"].squeeze().cpu().numpy().astype(np.float32)
-    
-    # Extract focal length from predicted intrinsics
+
     intrinsics = prediction.get("intrinsics")
     if intrinsics is not None:
         focal_length_px = float(intrinsics[0, 0, 0].item())
     else:
-        # Use override if provided, otherwise fallback
         focal_length_px = focal_px_override if focal_px_override else 1000.0
 
     if depth_map.shape != image_np.shape[:2]:
@@ -132,7 +125,7 @@ def detect_and_measure(
     if SHOW_VISUALIZATIONS:
         visualize_depth(depth_map)
 
-    # --- Per-food aggregation: depth stats inside each mask.
+    # Per-food aggregation: depth statistics inside each mask.
     foods: list[FoodDetection] = []
 
     for label, score, mask, box in zip(detected_labels, scores, masks, boxes):
@@ -152,9 +145,7 @@ def detect_and_measure(
             "max": float(np.max(food_depth)) if len(food_depth) else None,
         }
 
-        # A failed mask encoding invalidates the worker's required mask payload.
         mask_b64 = encode_mask_png(mask)
-
         foods.append(
             FoodDetection(
                 label=str(label),

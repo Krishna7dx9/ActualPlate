@@ -16,6 +16,10 @@ MOGE_MODEL_ID = os.environ.get(
     "Ruicheng/moge-2-vitl-normal",
 )
 
+# "auto" selects CUDA when available and otherwise CPU. Explicit device
+# requests fail clearly when the requested accelerator is unavailable.
+VISION_DEVICE = os.environ.get("VISION_DEVICE", "auto")
+
 SHOW_VISUALIZATIONS = os.environ.get(
     "SHOW_VISUALIZATIONS",
     "false",
