@@ -1,29 +1,33 @@
-# ActualPlate Vision Service runtime dependencies.
-#
-# This file is intentionally separate from the Backend requirements:
-# Backend requests never initialize GPU inference and must not install
-# the Vision Service's PyTorch/model stack.
-#
-# The pinned MoGe V2 source is packaged by
-# scripts/install_moge_v2_runtime.py. This runtime manifest remains the
-# authoritative dependency contract for the service; MoGe's upstream
-# distribution also declares demo/V3 dependencies that this service does not use.
+# Authoritative Vision Service runtime manifest.
+# Python 3.11. Keep separate from the Backend root requirements.txt.
+# Install a matching PyTorch wheel pair first with vision_service.install_dependencies.
+# Default deployment wheel is CUDA 12.6; VISION_TORCH_INDEX_URL may select another supported index.
 
-numpy>=2.1,<3
+numpy==2.4.6
+torch==2.14.1
+torchvision==0.29.1
+transformers==5.27.1
+huggingface-hub==2.8.0
 
-torch
-torchvision
-transformers
-sam2
-opencv-python-headless
-pillow
-matplotlib
-scipy
-fastapi
-uvicorn
-nest-asyncio
-python-multipart
-requests
-huggingface-hub
-moderngl
+# Official Meta SAM 2 source, pinned to an immutable commit.
+SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4
+
+# Native numeric and image dependencies. Do not install GUI OpenCV with this manifest.
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+scipy==1.17.1
+
+# API and service runtime dependencies.
+fastapi==0.139.0
+uvicorn==0.58.0
+python-multipart==0.0.37
+requests==2.34.2
+nest-asyncio==1.6.0
+psutil==7.2.2
+
+# Pinned SAM2 / MoGe runtime dependencies.
+hydra-core==1.3.8
+iopath==0.1.10
+tqdm==4.70.2
+moderngl==5.13.0
 git+https://github.com/EasternJournalist/utils3d-moge.git@62f09d58509485564e24d5d9f6aac9ee9ebc0c37
