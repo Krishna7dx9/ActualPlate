@@ -32,7 +32,6 @@ The adapter is read-only. Nothing is written to the dataset.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
@@ -303,11 +302,11 @@ class MetaFood3DAdapter(Adapter):
         Smaller value = closer to camera = food.
         Larger value = farther = plate.
 
-        We normalise to [0, 1] meters for the volume engine. The
-        absolute scale does not matter for the ablation because
-        volume scales with the cube of the height difference
-        between food and plate, which is preserved by any linear
-        map. What matters is that:
+        We retain an ordinal depth proxy in [0, 1]. The original
+        depth-PNG encoding has not been independently calibrated to
+        metres, so this is not metric ground truth and must not be
+        used to validate absolute depth or food-volume accuracy.
+        What this proxy preserves is:
           - food pixels have smaller depth than plate pixels
           - the plate is at the maximum value
         """
@@ -318,10 +317,7 @@ class MetaFood3DAdapter(Adapter):
             arr = arr[..., 0]
 
         # Blender convention here: 255 = far (plate), lower = near (food).
-        # Convert to "distance in meters" with the plate at 1.0 m
-        # and the closest food pixel at 1.0 - max_height.
-        # We do not know max_height yet, so we use raw levels
-        # normalized to [0, 1] and treat the plate as 1.0.
+        # No verified metric encoding has been established for these PNGs.
         v_min = float(arr.min())
         v_max = float(arr.max())
         if v_max <= v_min:
@@ -334,9 +330,8 @@ class MetaFood3DAdapter(Adapter):
         # Since the plate is the farthest surface at 1.0, food pixels
         # (smaller) are closer. The volume engine expects depth in
         # meters with smaller = closer. So we keep the map as-is but
-        # scale it so the range is between 0.9 and 1.0 (a plausible
-        # scene depth spread). This preserves ordering and relative
-        # heights while giving the engine a reasonable numeric range.
+        # map it into a bounded relative proxy for shape/order diagnostics.
+        # This is not an inferred or calibrated camera/scene measurement.
         depth_m = 0.9 + 0.1 * depth_m
         return depth_m.astype(np.float32)
 
