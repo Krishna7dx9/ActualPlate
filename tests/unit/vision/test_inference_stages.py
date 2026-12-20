@@ -616,7 +616,6 @@ def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
                 service.analyze_food_image(
                     image_bytes=b"unused-in-test",
                     labels=["rice"],
-                    focal_px_override=None,
                     scale_map={},
                     include_arrays=False,
                     request_id=str(index),
