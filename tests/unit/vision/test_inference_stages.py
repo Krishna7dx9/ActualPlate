@@ -634,3 +634,123 @@ def test_router_returns_controlled_error_for_known_inference_stage_failure():
         "detail": "Vision inference could not be completed."
     }
     assert "private model details" not in response.text
+
+
+
+def test_pipeline_rejects_invalid_detection_before_segmentation(monkeypatch):
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=object(),
+            grounding_dino=object(),
+            sam2_predictor=object(),
+            moge_model=object(),
+            device=torch.device("cpu"),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_detection",
+        lambda **_kwargs: DetectionBatch(
+            image_width=16,
+            image_height=16,
+            detections=(
+                Detection(0, "rice", 0.9, (-1.0, 1.0, 8.0, 8.0)),
+            ),
+        ),
+    )
+
+    def segmentation_must_not_run(**_kwargs):
+        raise AssertionError("Segmentation must not receive invalid detections")
+
+    monkeypatch.setattr(pipeline, "run_segmentation", segmentation_must_not_run)
+
+    with pytest.raises(InferenceStageError, match="invalid detection"):
+        pipeline.detect_and_measure(make_image_bytes(), ["rice"])
+
+
+def test_pipeline_rejects_invalid_segmentation_before_depth(monkeypatch):
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=object(),
+            grounding_dino=object(),
+            sam2_predictor=object(),
+            moge_model=object(),
+            device=torch.device("cpu"),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_detection",
+        lambda **_kwargs: make_detection_batch(),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_segmentation",
+        lambda **_kwargs: SegmentationBatch(
+            image_shape=(16, 16),
+            segmentations=(
+                Segmentation(0, np.ones((16, 16), dtype=np.uint8)),
+            ),
+        ),
+    )
+
+    def depth_must_not_run(**_kwargs):
+        raise AssertionError("Depth estimation must not receive invalid masks")
+
+    monkeypatch.setattr(pipeline, "estimate_depth", depth_must_not_run)
+
+    with pytest.raises(InferenceStageError, match="invalid mask"):
+        pipeline.detect_and_measure(make_image_bytes(), ["rice"])
+
+
+def test_pipeline_rejects_invalid_depth_before_result_assembly(monkeypatch):
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=object(),
+            grounding_dino=object(),
+            sam2_predictor=object(),
+            moge_model=object(),
+            device=torch.device("cpu"),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_detection",
+        lambda **_kwargs: make_detection_batch(),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_segmentation",
+        lambda **_kwargs: SegmentationBatch(
+            image_shape=(16, 16),
+            segmentations=(
+                Segmentation(0, np.ones((16, 16), dtype=bool)),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "estimate_depth",
+        lambda **_kwargs: DepthEstimate(
+            depth_map=np.zeros((16, 16), dtype=np.float32),
+            focal_length_px=800.0,
+        ),
+    )
+
+    with pytest.raises(InferenceStageError, match="invalid result"):
+        pipeline.detect_and_measure(make_image_bytes(), ["rice"])
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.35, 1.0])
+def test_detection_threshold_configuration_accepts_valid_boundaries(
+    monkeypatch,
+    threshold,
+):
+    monkeypatch.setenv("TEXT_THRESHOLD", str(threshold))
+    assert config._threshold_setting("TEXT_THRESHOLD", 0.25) == threshold
