@@ -70,6 +70,14 @@ def test_nutrition_search_rejects_food_name_over_limit():
     assert response.status_code == 422
 
 
+def test_nutrition_search_rejects_control_characters():
+    client = TestClient(create_app(cors_origins=[]))
+
+    response = client.get("/nutrition/search", params={"food": "rice\\x00"})
+
+    assert response.status_code == 422
+
+
 def test_nutrition_search_maps_provider_rate_limit_to_controlled_http_error():
     client = TestClient(create_app(cors_origins=[]))
     provider_error = FatSecretRateLimitError(

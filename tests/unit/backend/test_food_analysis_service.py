@@ -397,3 +397,55 @@ def test_build_response_rejects_missing_mask_in_normal_response():
 
     with pytest.raises(ValueError, match="missing a food mask"):
         service.build_response([], foods_data, [])
+
+
+
+def test_image_analysis_rejects_scaling_errors_before_aggregation():
+    from backend.app.modules.nutrition.nutrition_scaler import NutritionScalingError
+
+    detected_foods = [{"search_query": "rice", "density_g_cm3": 0.8}]
+    foods_data = [{"label": "rice", "volume_cm3": 100.0}]
+
+    with (
+        patch.object(service, "search_food", return_value={"food_name": "Rice"}),
+        patch.object(
+            service,
+            "scale_nutrition_to_mass",
+            side_effect=NutritionScalingError("invalid nutrient"),
+        ) as mock_scaler,
+    ):
+        results = service.build_nutrition_results(detected_foods, foods_data)
+
+    assert results == []
+    mock_scaler.assert_called_once_with({"food_name": "Rice"}, mass_g=80.0)
+
+
+def test_image_analysis_keeps_other_foods_when_one_scaling_record_is_invalid():
+    from backend.app.modules.nutrition.nutrition_scaler import NutritionScalingError
+
+    detected_foods = [
+        {"search_query": "rice", "density_g_cm3": 0.8},
+        {"search_query": "beans", "density_g_cm3": 0.9},
+    ]
+    foods_data = [
+        {"label": "rice", "volume_cm3": 100.0},
+        {"label": "beans", "volume_cm3": 50.0},
+    ]
+
+    with (
+        patch.object(service, "search_food", side_effect=[
+            {"food_name": "Rice"},
+            {"food_name": "Beans"},
+        ]),
+        patch.object(service, "scale_nutrition_to_mass", side_effect=[
+            NutritionScalingError("invalid rice"),
+            {"food_name": "Beans", "mass_g": 45.0, "nutrition": {"calories": 80}},
+        ]),
+        patch.object(service.logger, "warning") as mock_warning,
+    ):
+        results = service.build_nutrition_results(detected_foods, foods_data)
+
+    assert results == [
+        {"food_name": "Beans", "mass_g": 45.0, "nutrition": {"calories": 80}}
+    ]
+    assert mock_warning.call_args.kwargs["extra"]["event"] == "nutrition_scaling_failed"
