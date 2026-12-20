@@ -13,7 +13,10 @@ from backend.app.modules.food_analysis.providers.food_recognition import detect_
 from backend.app.modules.food_analysis.types import ValidatedImage
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
 from backend.app.modules.nutrition.formatter import format_nutrition_response
-from backend.app.modules.nutrition.providers.fatsecret_client import search_food
+from backend.app.modules.nutrition.providers.fatsecret_client import (
+    FatSecretError,
+    search_food,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -146,7 +149,20 @@ def build_nutrition_results(
                 if isinstance(formatted, dict) and "error" not in formatted:
                     nutrition_results.append(formatted)
 
+        except FatSecretError as exc:
+            # Keep partial nutrition results, but preserve the provider failure
+            # category in structured logs rather than hiding it as a generic error.
+            logger.warning(
+                "FatSecret nutrition enrichment failed for a detected food",
+                extra={
+                    "event": "nutrition_enrichment_failed",
+                    "provider_error_code": exc.code,
+                    "provider_http_status": exc.http_status,
+                    "provider_code": exc.provider_code,
+                },
+            )
         except Exception:
+            # Unexpected application errors remain visible in server logs.
             logger.exception(
                 "Nutrition enrichment failed for a detected food",
                 extra={"event": "nutrition_enrichment_failed"},

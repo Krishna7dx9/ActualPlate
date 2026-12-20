@@ -1,6 +1,6 @@
 # System Overview
 
-ActualPlate is a containerized AI pipeline that estimates food volume, weight, and nutrition from a single monocular RGB image. 
+ActualPlate is a containerized AI pipeline that estimates food volume, weight, and nutrition from a single monocular RGB image.
 
 ## Problem Statement
 Traditional dietary tracking requires manual data entry. Computer vision can automate this, but 3D volume estimation from a 2D image suffers from absolute scale ambiguity (a small plate close to the camera looks identical to a large plate far away).
@@ -12,14 +12,47 @@ We enforce a strict microservice split to ensure GPU-bound ML inference does not
 graph TD
     Client[Client App] -->|POST /upload-image| API[Backend API :8000]
     API -->|Proxy| Worker[Vision Worker :8001]
-    
+
     subgraph Vision Pipeline
         Worker -->|1. Prompt| Gemma[Gemma VLM: Food ID & Scale]
         Worker -->|2. Detect| DINO[Grounding DINO]
         Worker -->|3. Segment| SAM2[SAM2 Masks]
         Worker -->|4. Depth| MoGe2[MoGe-2 3D Depth]
     end
-    
+
     Worker -->|5. Volume Math| API
     API -->|6. Nutrition Query| FatSecret[FatSecret API]
     API -->|7. Final JSON| Client
+```
+
+## Nutrition Provider Reliability
+
+The nutrition module integrates with the FatSecret Platform API through
+`backend/app/modules/nutrition/providers/fatsecret_client.py`. The provider
+adapter owns OAuth token caching, HTTP handling, provider payload validation,
+and conversion into ActualPlate's internal nutrition contract.
+
+- OAuth client-credentials tokens are cached in process memory and refreshed
+  before their reported expiry. Concurrent refreshes in one process share a
+  lock; this cache is not distributed across application workers.
+- If an API request receives HTTP 401 or FatSecret's OAuth invalid-token error,
+  the rejected cached token is invalidated and the request is retried once.
+  Rate limits and other HTTP/provider failures are not automatically retried.
+- Provider failures use stable error codes and safe messages. Raw provider
+  response bodies and provider error messages are not returned to clients.
+- Reference serving mass is normalized to grams. Gram values are used directly;
+  ounce values are converted using the standard avoirdupois conversion.
+  Millilitre servings are not treated as grams because volume-to-mass conversion
+  requires a food-specific density. A record without a mass-based serving is
+  rejected rather than assigned a fabricated weight.
+- The `/nutrition` service returns a structured safe error object when the
+  provider fails. Image-analysis enrichment keeps valid results from other
+  detected foods and records each provider failure using structured logs.
+
+## Operational Boundaries
+
+The integration uses the credentials `FATSECRET_CLIENT_ID` and
+`FATSECRET_CLIENT_SECRET`. These values must be supplied through the runtime
+environment and must not be committed to the repository. Provider availability,
+rate limits, account permissions, and the quality of catalogue serving data
+remain external dependencies.
