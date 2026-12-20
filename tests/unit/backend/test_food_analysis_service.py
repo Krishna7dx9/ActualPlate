@@ -153,7 +153,7 @@ def test_build_nutrition_results_skips_provider_errors():
     ]
 
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
     ]
 
     with (
@@ -340,6 +340,25 @@ def test_merge_volumes_ignores_non_positive_non_finite_and_boolean_values():
     assert service.merge_volumes(foods_data) == {"pizza": 100.0}
 
 
+def test_build_nutrition_results_never_scales_unreliable_volume():
+    detected_foods = [
+        {"search_query": "pizza", "density_g_cm3": 0.9},
+    ]
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 500.0, "volume_status": "unreliable"},
+    ]
+
+    with (
+        patch.object(service, "search_food") as mock_search,
+        patch.object(service, "scale_nutrition_to_mass") as mock_scaler,
+    ):
+        result = service.build_nutrition_results(detected_foods, foods_data)
+
+    assert result == []
+    mock_search.assert_not_called()
+    mock_scaler.assert_not_called()
+
+
 def test_merge_volumes_never_uses_unreliable_volume_for_nutrition():
     foods_data = [
         {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
@@ -414,7 +433,7 @@ def test_image_analysis_rejects_scaling_errors_before_aggregation():
     from backend.app.modules.nutrition.nutrition_scaler import NutritionScalingError
 
     detected_foods = [{"search_query": "rice", "density_g_cm3": 0.8}]
-    foods_data = [{"label": "rice", "volume_cm3": 100.0}]
+    foods_data = [{"label": "rice", "volume_cm3": 100.0, "volume_status": "valid"}]
 
     with (
         patch.object(service, "search_food", return_value={"food_name": "Rice"}),
@@ -439,7 +458,7 @@ def test_image_analysis_keeps_other_foods_when_one_scaling_record_is_invalid():
     ]
     foods_data = [
         {"label": "rice", "volume_cm3": 100.0},
-        {"label": "beans", "volume_cm3": 50.0},
+        {"label": "beans", "volume_cm3": 50.0, "volume_status": "valid"},
     ]
 
     with (
