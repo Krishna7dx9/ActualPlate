@@ -9,8 +9,8 @@ inference have been approved.
 | Model | Configured checkpoint | Required release action |
 |---|---|---|
 | MoGe-2 | `microsoft/moge-2-vitl-normal` | The published model card identifies the weights as CC BY-NC-SA 4.0. Non-commercial use only; obtain permission or replace the weights before commercial deployment. |
-| SAM2 | `facebook/sam2-hiera-large` | Review the exact checkpoint/model-card terms and preserve required notices. |
-| GroundingDINO | `IDEA-Research/grounding-dino-base` | Review the exact checkpoint/model-card terms and preserve required notices. |
+| SAM2 | `facebook/sam2-hiera-large` | The official SAM 2 repository states that model checkpoints and code are Apache-2.0; retain the license and notices. |
+| GroundingDINO | `IDEA-Research/grounding-dino-base` | The Hugging Face model card declares Apache-2.0; retain the license and notices. |
 
 Do not infer checkpoint-weight rights from the source repository's software
 license. Source code, pretrained weights, and training datasets can have
