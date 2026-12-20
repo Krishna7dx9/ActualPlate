@@ -22,7 +22,6 @@ _ALLOWED_FORM_FIELDS = frozenset(
         "labels",
         "include_arrays",
         "debug",
-        "focal_px",
         "scale_map",
     }
 )
@@ -130,18 +129,6 @@ def parse_food_labels(raw_labels: str) -> list[str]:
         seen_labels.add(normalized_label)
 
     return labels
-
-
-def validate_focal_px(value: object) -> float | None:
-    """Accept an omitted focal override or a positive finite numeric value."""
-    if value is None:
-        return None
-    if not is_positive_finite_number(value):
-        raise VisionInputValidationError(
-            status_code=400,
-            detail="focal_px must be a positive finite number when supplied.",
-        )
-    return float(value)
 
 
 def validate_scale_map(parsed_scale_map: object) -> ScaleMap:
