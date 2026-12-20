@@ -38,8 +38,10 @@ def test_live_fatsecret_flow_through_actualplate_upload_route(monkeypatch):
 
     # The backend constructs its vision client at import time. This test
     # replaces the vision boundary, so a non-secret placeholder is sufficient.
-    if not os.getenv("VISION_API_TOKEN"):
+    if not os.getenv("VISION_API_TOKEN", "").strip():
         monkeypatch.setenv("VISION_API_TOKEN", "unused-fatsecret-integration-test")
+    if not os.getenv("OPENROUTER_API_KEY", "").strip():
+        monkeypatch.setenv("OPENROUTER_API_KEY", "unused-food-recognition-integration-test")
 
     provider = importlib.import_module(
         "backend.app.modules.nutrition.providers.fatsecret_client"

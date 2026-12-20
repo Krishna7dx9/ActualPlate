@@ -33,9 +33,10 @@ Required settings:
 - `FATSECRET_LIVE_TESTS=1` to opt in
 - `FATSECRET_LIVE_QUERY=banana` (optional; defaults to `banana`)
 
-The backend's vision client is constructed during app import. The test supplies
-a placeholder `VISION_API_TOKEN` only when one is absent, because the vision
-boundary is stubbed and no vision request is made.
+The backend's vision client and OpenRouter recognition client are constructed
+during app import. If either key is absent, the test supplies a non-secret
+placeholder for `VISION_API_TOKEN` and `OPENROUTER_API_KEY`. Both provider
+boundaries are stubbed, so no vision or recognition request is made.
 
 ## Run manually
 
