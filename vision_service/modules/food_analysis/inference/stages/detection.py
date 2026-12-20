@@ -48,7 +48,7 @@ def run_detection(
             text=". ".join(labels) + ".",
             return_tensors="pt",
         )
-        if not isinstance(model_inputs, dict) or "input_ids" not in model_inputs:
+        if not hasattr(model_inputs, "items") or "input_ids" not in model_inputs:
             raise InferenceStageError("detection", "GroundingDINO processor output is invalid.")
 
         model_inputs = {
