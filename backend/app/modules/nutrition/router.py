@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from backend.app.modules.nutrition.service import (
     InvalidFoodNameError,
+    MAX_FOOD_NAME_LENGTH,
     get_food_nutrition,
 )
 
@@ -30,7 +31,7 @@ def nutrition_search(
     food: str = Query(
         ...,
         min_length=1,
-        max_length=120,
+        max_length=MAX_FOOD_NAME_LENGTH,
         description="Food name to search",
     ),
 ):

@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from backend.app.modules.nutrition.nutrition_scaler import (

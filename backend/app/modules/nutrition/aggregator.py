@@ -50,8 +50,12 @@ def aggregate_nutrition(nutrition_results):
             )
 
         for field in NUTRIENT_FIELDS:
+            if field not in nutrition:
+                raise ValueError(
+                    f"Food at index {index} is missing the required {field} nutrient."
+                )
             value = _validated_nutrient(
-                nutrition.get(field, 0),
+                nutrition[field],
                 field=field,
                 food_index=index,
             )

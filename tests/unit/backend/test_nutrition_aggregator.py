@@ -44,13 +44,9 @@ def test_aggregate_multiple_foods_including_sodium():
     }
 
 
-def test_aggregate_missing_optional_nutrient_keys_as_zero():
-    total = aggregate_nutrition([{"nutrition": {"calories": 100}}, {"nutrition": {}}])
-
-    assert total["calories"] == 100.0
-    assert total["protein"] == 0.0
-    assert total["fat"] == 0.0
-    assert total["sodium"] == 0.0
+def test_aggregator_rejects_missing_required_nutrients():
+    with pytest.raises(ValueError, match="sodium"):
+        aggregate_nutrition([{"nutrition": {"calories": 100}}])
 
 
 def test_aggregate_empty_list():
