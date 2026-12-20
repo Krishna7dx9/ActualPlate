@@ -12,6 +12,10 @@ console.log(`Injecting API_URL: ${apiUrl}`);
 const html = fs.readFileSync(templatePath, 'utf8');
 const newHtml = html.replace('{{API_URL}}', apiUrl);
 
-if (!fs.existsSync('dist')) fs.mkdirSync('dist');
+if (!fs.existsSync('dist')) fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync(outputPath, newHtml);
-console.log('✅ Built index.html successfully');
+fs.copyFileSync(
+  path.join(process.cwd(), 'sse-lifecycle.js'),
+  path.join(process.cwd(), 'dist', 'sse-lifecycle.js'),
+);
+console.log('Built index.html and copied sse-lifecycle.js successfully');
