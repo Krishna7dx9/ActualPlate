@@ -2,7 +2,8 @@
 
 This is an opt-in smoke test for the real FatSecret Platform API through
 ActualPlate's existing `POST /upload-image` backend route. It is deliberately
-separate from the deterministic unit suite and is not run by normal CI.
+separate from the deterministic unit suite and never makes provider requests
+during normal CI.
 
 ## What it verifies
 
@@ -53,9 +54,9 @@ Credentials can instead be placed in the local `.env` file. The test loads it
 before importing the provider module. Do not commit that file.
 
 The integration suite lives outside the configured default `tests/` path.
-The existing CI command also runs only `tests/` and excludes `tests/e2e/`, so
-ordinary CI does not make network calls to FatSecret and does not require live
-credentials.
+The CI workflow runs the normal mocked test suite and separately invokes this
+live test with `FATSECRET_LIVE_TESTS=0`, verifying that it skips without
+contacting FatSecret. No provider credentials or secrets are required by CI.
 
 ## Scope and limitations
 
