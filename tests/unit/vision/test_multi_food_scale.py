@@ -84,7 +84,6 @@ def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_
     mock_detect_and_measure.assert_called_once_with(
         image_bytes=image_bytes,
         labels=["burger", "fries"],
-        focal_px_override=None,
     )
     data = response.json()
     foods = data["foods"]
