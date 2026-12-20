@@ -1,12 +1,10 @@
 """
 Depth quality measurement — a permanent benchmark.
 
-The volume ablation harness (run.py) answers: "which input to volume
-is wrong?"  It does not answer: "in what way is the depth wrong?"
-
-This module answers the second question. It runs a depth predictor on
-each item, compares the output to the dataset's ground-truth depth, and
-reports metrics that distinguish scale error from shape error.
+This standalone diagnostic evaluates depth predictions independently
+from food-volume estimation. It runs a depth predictor on each item, compares
+the output to the dataset's ground-truth depth, and reports metrics that
+distinguish scale error from shape error. It does not call a volume estimator.
 
 Metrics:
 
