@@ -158,6 +158,22 @@ def test_live_fatsecret_flow_through_actualplate_upload_route(monkeypatch):
     if result.get("mass_g") != 100.0:
         pytest.fail("ActualPlate did not preserve the expected 100 g test mass.")
 
+    reference_serving = result.get("reference_serving")
+    if not isinstance(reference_serving, dict):
+        pytest.fail("ActualPlate response is missing the normalized reference serving.")
+
+    reference_grams = reference_serving.get("grams")
+    if (
+        reference_serving.get("unit") != "g"
+        or isinstance(reference_grams, bool)
+        or not isinstance(reference_grams, (int, float))
+        or not math.isfinite(reference_grams)
+        or reference_grams <= 0
+    ):
+        pytest.fail(
+            "FatSecret reference serving was not normalized to a positive finite gram weight."
+        )
+
     nutrition = result.get("nutrition")
     required_nutrients = (
         "calories",
