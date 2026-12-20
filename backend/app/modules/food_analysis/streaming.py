@@ -228,6 +228,19 @@ async def process_image_stream(image: ValidatedImage):
         return
 
     foods_data = detections.get("foods", [])
+    if not foods_data:
+        yield _event(
+            "dino",
+            "done",
+            "No food regions were detected.",
+        )
+        yield _event(
+            "complete",
+            "done",
+            "No food was detected in this image.",
+            outcome="no_food",
+        )
+        return
 
     try:
         detection_preview, segmentation_preview = await run_in_threadpool(

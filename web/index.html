@@ -125,6 +125,8 @@ h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.4rem,5.2vw,3.9rem)
 .step.done .ck{display:block}
 .st{font-weight:600;font-size:.98rem;color:var(--mute);transition:color .3s}
 .step.active .st,.step.done .st{color:var(--ink)}
+.step.failed .node{border-color:var(--chili);color:var(--chili)}
+.step.failed .st,.step.failed .msg{color:#f5b4a5}
 .model{font-size:.78rem;color:var(--mute);margin-left:8px;font-weight:400}
 .msg{font-size:.85rem;color:var(--mute);margin-top:2px}
 .step img{display:none;width:100%;height:auto;max-height:350px;object-fit:contain;border-radius:14px;margin-top:12px;border:1px solid var(--line);background:rgba(0,0,0,0.2)}
@@ -428,6 +430,12 @@ function renderTerminalOutcome() {
       stage: 'stream',
       message: 'The analysis could not be completed. Please try again.',
     };
+    const failedCard = $('step-' + error.stage);
+    if (failedCard) {
+      failedCard.classList.remove('active');
+      failedCard.classList.add('failed');
+      $('msg-' + error.stage).textContent = error.message;
+    }
     showStreamError(error);
     return;
   }

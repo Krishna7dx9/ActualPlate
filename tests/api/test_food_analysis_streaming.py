@@ -168,6 +168,40 @@ def test_stream_upload_reports_safe_vision_service_failure(valid_image_bytes):
 
 
 
+def test_stream_upload_emits_no_food_when_vision_finds_no_regions(valid_image_bytes):
+    detected_foods = [{"search_query": "pizza"}]
+
+    with (
+        patch(
+            "backend.app.modules.food_analysis.service.recognize_foods",
+            return_value=detected_foods,
+        ),
+        patch(
+            "backend.app.modules.food_analysis.service.detect_geometry",
+            return_value={"foods": [], "depth_b64": ""},
+        ),
+        patch(
+            "backend.app.modules.food_analysis.streaming._build_previews",
+        ) as mock_previews,
+        patch(
+            "backend.app.modules.food_analysis.service.build_nutrition_results",
+        ) as mock_nutrition,
+    ):
+        response = client.post(
+            "/upload-image-stream",
+            files={"file": ("meal.jpg", valid_image_bytes, "image/jpeg")},
+        )
+
+    events = parse_sse_events(response.text)
+    assert events[-2]["step"] == "dino"
+    assert events[-2]["status"] == "done"
+    assert events[-1]["step"] == "complete"
+    assert events[-1]["status"] == "done"
+    assert events[-1]["outcome"] == "no_food"
+    mock_previews.assert_not_called()
+    mock_nutrition.assert_not_called()
+
+
 def test_stream_upload_reports_safe_preview_failure(valid_image_bytes):
     detected_foods = [{"search_query": "pizza"}]
     foods_data = [{"label": "pizza", "volume_cm3": 120.0}]
