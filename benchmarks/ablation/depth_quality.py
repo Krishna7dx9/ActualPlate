@@ -73,7 +73,7 @@ class DepthQualityRow:
     verdict: str
 
 
-DepthPredictor = Callable  # (item) -> (depth_map, dataset-calibrated focal or None)
+DepthPredictor = Callable  # (item) -> (depth_map, optional predictor focal; not used for volume calibration)
 
 
 # ----------------------------------------------------------------------
