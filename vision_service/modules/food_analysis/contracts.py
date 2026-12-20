@@ -77,7 +77,8 @@ def validate_inference_result(result: InferenceResult) -> None:
             raise ValueError("Inference returned an invalid food mask.")
         if not np.any(mask):
             raise ValueError("Inference returned an empty food mask.")
-        if not np.any(mask & valid_depth):
-            raise ValueError("Food mask contains no valid depth pixels.")
+        # A food mask may contain no valid depth pixels. Keep the detection
+        # in the response with null depth statistics; volume calculation
+        # marks that food as unreliable instead of failing the whole request.
         if food.mask_pixels != int(np.count_nonzero(mask)):
             raise ValueError("Inference mask pixel count does not match its mask.")
