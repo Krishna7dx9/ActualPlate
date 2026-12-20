@@ -123,7 +123,6 @@ def run_ablation(
                     dummy = Predictions(
                         depth_map=None,        # type: ignore[arg-type]
                         mask=None,             # type: ignore[arg-type]
-                        focal_length_px=item.focal_length_px,
                     )
                     volumes[code] = float(fn(item, dummy))
 
