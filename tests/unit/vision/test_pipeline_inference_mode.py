@@ -1,10 +1,18 @@
 from io import BytesIO
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
 import torch
 
 from vision_service.modules.food_analysis.inference import pipeline
+from vision_service.modules.food_analysis.inference.types import (
+    DepthEstimate,
+    Detection,
+    DetectionBatch,
+    Segmentation,
+    SegmentationBatch,
+)
 
 
 def test_inference_pipeline_runs_model_operations_without_grad_tracking(monkeypatch):
@@ -36,7 +44,7 @@ def test_inference_pipeline_runs_model_operations_without_grad_tracking(monkeypa
 
         def predict(self, **kwargs):
             inference_states.append(torch.is_inference_mode_enabled())
-            return np.ones((1, 16, 16), dtype=np.float32), None, None
+            return np.ones((1, 16, 16), dtype=bool), None, None
 
     class FakeMoGeModel:
         def infer(self, image_tensor):
@@ -51,12 +59,15 @@ def test_inference_pipeline_runs_model_operations_without_grad_tracking(monkeypa
 
     monkeypatch.setattr(
         pipeline,
-        "get_grounding_dino",
-        lambda: (FakeProcessor(), FakeGroundingModel()),
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=FakeProcessor(),
+            grounding_dino=FakeGroundingModel(),
+            sam2_predictor=FakeSam2Predictor(),
+            moge_model=FakeMoGeModel(),
+            device=torch.device("cpu"),
+        ),
     )
-    monkeypatch.setattr(pipeline, "get_sam2_predictor", FakeSam2Predictor)
-    monkeypatch.setattr(pipeline, "get_moge", FakeMoGeModel)
-    monkeypatch.setattr(pipeline, "get_device", lambda: torch.device("cpu"))
 
     image = Image.new("RGB", (16, 16), color="white")
     image_buffer = BytesIO()

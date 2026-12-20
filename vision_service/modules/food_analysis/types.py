@@ -17,14 +17,19 @@ class FoodDetection:
 
 @dataclass
 class InferenceResult:
-    """Inference output, including arrays used by application processing."""
+    """Inference output, including arrays used by application processing.
+
+    A missing depth map is valid only when detection returned no food items.
+    This avoids fabricating a depth map when downstream model stages are
+    intentionally skipped for an empty detection batch.
+    """
 
     foods: list[FoodDetection]
     image_width: int
     image_height: int
-    focal_length_px: float
+    focal_length_px: float | None
     depth_unit: str
-    depth_map: np.ndarray = field(repr=False)
+    depth_map: np.ndarray | None = field(repr=False)
     masks: list[np.ndarray] = field(repr=False)
 
     def json_fields(self) -> dict:

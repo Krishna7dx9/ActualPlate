@@ -12,6 +12,7 @@ from vision_service.modules.food_analysis.auth import (
     check_auth,
 )
 from vision_service.modules.food_analysis.inference.models import ModelInitializationError
+from vision_service.modules.food_analysis.inference.types import InferenceStageError
 from vision_service.modules.food_analysis.validation import (
     VisionInputValidationError,
     parse_food_labels,
@@ -91,6 +92,19 @@ async def detect(
         raise HTTPException(
             status_code=503,
             detail="Vision models are not ready.",
+        ) from exc
+    except InferenceStageError as exc:
+        logger.exception(
+            "Vision inference stage failed",
+            extra={
+                "event": "vision_inference_stage_failed",
+                "request_id": request_id,
+                "inference_stage": exc.stage,
+            },
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Vision inference could not be completed.",
         ) from exc
     except Exception as exc:
         logger.exception(

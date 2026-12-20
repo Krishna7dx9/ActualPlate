@@ -1,8 +1,11 @@
+import asyncio
 import threading
+from weakref import WeakKeyDictionary
 
 import numpy as np
 from starlette.concurrency import run_in_threadpool
 
+from vision_service.config import VISION_MAX_CONCURRENT_INFERENCES
 from vision_service.modules.food_analysis import serialization, visualization
 from vision_service.modules.food_analysis.contracts import (
     is_positive_finite_number,
@@ -13,21 +16,22 @@ from vision_service.modules.food_analysis.types import InferenceResult, ScaleMap
 from vision_service.modules.food_analysis.volume_calculator import calculate_food_volume
 
 
-_INFERENCE_LOCK = threading.Lock()
+# Keep one semaphore per running event loop. ASGI normally has one loop per
+# worker process; the weak keys also keep TestClient-created loops independent.
+# Waiters yield asynchronously instead of occupying Starlette worker threads.
+_INFERENCE_CONCURRENCY_LIMIT = VISION_MAX_CONCURRENT_INFERENCES
+_INFERENCE_SEMAPHORES = WeakKeyDictionary()
+_INFERENCE_SEMAPHORES_LOCK = threading.Lock()
 
 
-def _run_inference_serially(
-    image_bytes: bytes,
-    labels: list[str],
-    focal_px_override: float | None,
-) -> InferenceResult:
-    """Serialize GPU access while executing synchronous inference off the event loop."""
-    with _INFERENCE_LOCK:
-        return detect_and_measure(
-            image_bytes=image_bytes,
-            labels=labels,
-            focal_px_override=focal_px_override,
-        )
+def _get_inference_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    with _INFERENCE_SEMAPHORES_LOCK:
+        semaphore = _INFERENCE_SEMAPHORES.get(loop)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(_INFERENCE_CONCURRENCY_LIMIT)
+            _INFERENCE_SEMAPHORES[loop] = semaphore
+        return semaphore
 
 
 def build_detection_response(
@@ -103,11 +107,14 @@ def build_detection_response(
             food_record["mask_b64"] = serialization.encode_npz(mask_array)
         foods.append(food_record)
 
-    depth_preview = visualization.create_depth_preview(result.depth_map, result.masks)
-    depth_b64 = serialization.encode_png_base64(
-        depth_preview,
-        error_message="Unable to encode depth preview.",
-    )
+    if result.depth_map is None:
+        depth_b64 = None
+    else:
+        depth_preview = visualization.create_depth_preview(result.depth_map, result.masks)
+        depth_b64 = serialization.encode_png_base64(
+            depth_preview,
+            error_message="Unable to encode depth preview.",
+        )
 
     response = {
         "foods": foods,
@@ -119,10 +126,13 @@ def build_detection_response(
         "depth_b64": depth_b64,
     }
     if include_arrays:
-        depth_array = serialization.downsample_f32(
-            np.asarray(result.depth_map, dtype=np.float32)
-        )
-        response["depth_map_b64"] = serialization.encode_npz(depth_array)
+        if result.depth_map is None:
+            response["depth_map_b64"] = None
+        else:
+            depth_array = serialization.downsample_f32(
+                np.asarray(result.depth_map, dtype=np.float32)
+            )
+            response["depth_map_b64"] = serialization.encode_npz(depth_array)
     return response
 
 
@@ -134,13 +144,15 @@ async def analyze_food_image(
     include_arrays: bool,
     request_id: str,
 ) -> dict:
-    """Execute the food-analysis application use case."""
-    inference_result = await run_in_threadpool(
-        _run_inference_serially,
-        image_bytes,
-        labels,
-        focal_px_override,
-    )
+    """Run the application use case while bounding synchronous model execution."""
+    async with _get_inference_semaphore():
+        inference_result = await run_in_threadpool(
+            detect_and_measure,
+            image_bytes=image_bytes,
+            labels=labels,
+            focal_px_override=focal_px_override,
+        )
+
     return await run_in_threadpool(
         build_detection_response,
         inference_result,
