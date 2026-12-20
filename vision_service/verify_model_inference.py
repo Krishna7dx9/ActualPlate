@@ -3,14 +3,14 @@
 Run only on the target deployment host after installing dependencies:
     python -m vision_service.verify_model_inference
 
-This downloads/loads the configured models and runs one synthetic image
-through the actual inference pipeline. It does not test food accuracy.
+This downloads/loads all configured models and runs one synthetic image
+through the actual MoGe depth stage. It verifies model startup and tensor
+contracts, not food detection accuracy or nutrition accuracy.
 """
 
 from __future__ import annotations
 
 import numpy as np
-import torch
 
 from vision_service.modules.food_analysis.inference.models import (
     ensure_models_loaded,
@@ -29,15 +29,19 @@ def main() -> int:
     image[:, :, 1] = np.linspace(0, 255, height, dtype=np.uint8)[:, None]
     image[:, :, 2] = 127
 
-    estimate = estimate_depth(image, bundle.moge_model, bundle.device)
+    estimate = estimate_depth(
+        image=image,
+        model=bundle.moge_model,
+        device=bundle.device,
+    )
     depth = estimate.depth_map
 
     if depth.shape != (height, width):
         raise RuntimeError(
             f"MoGe returned {depth.shape}; expected {(height, width)}."
         )
-    if not np.isfinite(depth[np.isfinite(depth)]).all():
-        raise RuntimeError("MoGe depth contains non-finite values other than NaN.")
+    if np.isinf(depth).any():
+        raise RuntimeError("MoGe depth contains infinite values.")
     valid = np.isfinite(depth)
     if not valid.any():
         raise RuntimeError("MoGe produced no valid depth pixels.")
