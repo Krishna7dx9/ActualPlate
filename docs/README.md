@@ -4,7 +4,7 @@ Welcome to the engineering documentation for ActualPlate. This directory contain
 
 ## Navigation
 - [System Overview](architecture/system-overview.md): High-level architecture and microservice boundaries.
-- [Inference Pipeline](architecture/inference-pipeline.md): Step-by-step data flow through the ML models.
+- [Inference Pipeline](architecture/inference-pipeline.md): Model-stage boundaries, contracts, execution order, and concurrency policy.
 - [Architecture Decisions](decisions/): ADRs explaining critical technical pivots.
 - [Vision Service Authentication](integrations/vision-service-authentication.md): Mandatory Backend-to-Vision-Service token configuration and request contract.
 - [Vision Service Request Validation](integrations/vision-service-request-validation.md): Supported image formats, resource limits, and inference request validation.
