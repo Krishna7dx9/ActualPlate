@@ -21,7 +21,9 @@ stages.
    metric depth map with the exact source-image dimensions. MoGe's validity
    mask is applied explicitly; unknown pixels remain `NaN`.
 6. The pipeline validates stage identity, count and dimensions, calculates
-   per-food depth statistics, and assembles `InferenceResult`.
+   per-food depth statistics, and assembles `InferenceResult`. When no valid
+   depth overlaps one food mask, its depth statistics are `null`; that
+   food remains in the response and its volume is marked unreliable.
 7. `food_analysis/service.py` validates the result and builds the
    existing HTTP response, including optional array serialization and the
    existing volume calculation.
@@ -51,11 +53,15 @@ inference result.
 ## MoGe-2 geometry contract
 
 The Vision Service uses the MoGe-2 V2 model configured by
-`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported installation path is `vision_service/requirements.txt`
-followed by `python -m pip install --no-deps` with the immutable MoGe V2
-Git revision recorded in `vision_service/bootstrap.sh` and CI. The upstream
-package metadata also describes unrelated MoGe V3/demo dependencies, which
-are intentionally not installed for this V2-only service.
+`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported installation path is
+`vision_service/requirements.txt` followed by
+`python scripts/install_moge_v2_runtime.py`. The installer fetches the
+immutable MoGe source revision, builds the V2 source as a service-owned
+runtime package, and preserves the upstream license. It deliberately does not
+install MoGe's distribution metadata, which also declares unused MoGe V3/demo
+dependencies. Runtime dependencies are centrally declared in
+`vision_service/requirements.txt`; CI and `bootstrap.sh` use the same
+installer before running `pip check` and the import smoke test.
 The service uses `opencv-python-headless` only to avoid conflicting GUI and
 headless OpenCV wheels. `bootstrap.sh` runs `pip check` and the dependency
 import smoke test before launching the API. The smoke test does not download
