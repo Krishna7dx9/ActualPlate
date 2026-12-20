@@ -3,7 +3,7 @@ Formula-free check on Depth Pro's absolute accuracy on real photos.
 
 For each image:
 
-  1. Send to Colab /detect. Get back depth_map (meters), mask, focal.
+  1. Send to Colab /detect. Get back depth_map (meters) and mask.
   2. Measure w_px = the bagel's pixel width (horizontal extent of
      the mask at its widest row).
   3. Compute Z_implied = f_px * D_bagel_m / w_px.
@@ -14,17 +14,19 @@ For each image:
      the mask.
   5. Compare. If Depth Pro is accurate, |Z_depthpro - Z_implied|
      / Z_implied should be small (the spread comes from bagel
-     size variation, focal estimation, and edge effects).
+     size variation, calibration uncertainty, and edge effects).
 
 No ray-plane formula involved. This isolates whether Depth Pro's
 metric depth is correct on real photos. Nothing else can explain
 a large gap.
 
-Requires a live Colab tunnel and VISION_INFERENCE_ENDPOINT in .env.
+Requires a live Vision Service endpoint and an independently calibrated focal length.
 """
 
 from __future__ import annotations
 
+import argparse
+import math
 import os
 import sys
 from pathlib import Path
@@ -57,11 +59,11 @@ def mask_width(mask: np.ndarray) -> int:
     return int(row_counts.max())
 
 
-def check_one(item, endpoint):
+def check_one(item, endpoint, focal_px):
     preds = predictions_from_endpoint(item, endpoint, timeout_s=300)
     depth = preds.depth_map
     mask = preds.mask
-    f_px = preds.focal_length_px
+    f_px = focal_px
 
     if mask.sum() < 100:
         return None
@@ -85,7 +87,13 @@ def check_one(item, endpoint):
     }
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Check metric depth against a physical-size prior and an independently calibrated focal length.")
+    parser.add_argument("--focal-px", type=float, required=True, help="Independently calibrated focal length in original-image pixels.")
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.focal_px) or args.focal_px <= 0:
+        parser.error("--focal-px must be positive and finite")
+
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
     if not endpoint:
         print("Set VISION_INFERENCE_ENDPOINT in .env or the environment.")
@@ -98,6 +106,7 @@ def main():
     print("=" * 72)
     print(f"  endpoint: {endpoint}")
     print(f"  D_bagel prior: {D_BAGEL_M*100:.1f} cm")
+    print(f"  supplied calibration: {args.focal_px:.1f} px (original image grid)")
     print(f"  tolerance:    +/- {TOLERANCE*100:.0f}%")
     print()
 
@@ -111,7 +120,7 @@ def main():
     for i, item in enumerate(items, 1):
         print(f"[{i}/{len(items)}] {item.id}", flush=True)
         try:
-            r = check_one(item, endpoint)
+            r = check_one(item, endpoint, args.focal_px)
         except Exception as exc:
             print(f"    failed: {exc}")
             continue
