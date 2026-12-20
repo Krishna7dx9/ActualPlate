@@ -13,11 +13,10 @@ For each item from the dataset adapter:
     3. Record the volume each variant produced, and compute the
        ratios against the ground-truth volume.
 
-The loop has no dependency on remote Vision Service. The Predictions are
-supplied by a caller (a remote Vision Service cell or a test harness). When
-Predictions cannot be computed, variants A, B, C still work
-because B and C only need the GT side; only A needs live
-GroundingDINO + SAM2 + MoGe-2 output.
+The loop has no dependency on a remote Vision Service. Predictions
+are supplied by a caller (for example, the remote Vision Service adapter or
+a test harness). When predictions cannot be computed, variants A, B and C
+are skipped; only the ground-truth-only variants D..I can run.
 
 Two ways to use this module:
 
