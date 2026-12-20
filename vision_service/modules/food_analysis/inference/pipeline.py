@@ -12,12 +12,11 @@ Runs the full detection pipeline on a single image:
 Returns an InferenceResult: a dataclass that separates JSON-safe
 data from the internal arrays required by the volume engine.
 
-No HTTP, no FastAPI, no request handling. That is api.py's job.
+No HTTP or response construction. The food-analysis service owns the application use case.
 """
 
 from __future__ import annotations
 
-import os
 from io import BytesIO
 
 import cv2
@@ -25,6 +24,7 @@ import numpy as np
 import torch
 from PIL import Image
 
+from vision_service.config import BOX_THRESHOLD, SHOW_VISUALIZATIONS, TEXT_THRESHOLD
 from vision_service.modules.food_analysis.serialization import encode_mask_png
 from vision_service.modules.food_analysis.types import FoodDetection, InferenceResult
 from vision_service.modules.food_analysis.visualization import (
@@ -39,28 +39,6 @@ from vision_service.modules.food_analysis.inference.models import (
     get_grounding_dino,
     get_sam2_predictor,
 )
-
-
-SHOW_VISUALIZATIONS = (
-    os.environ.get("SHOW_VISUALIZATIONS", "false").lower() == "true"
-)
-
-BOX_THRESHOLD = float(os.environ.get("BOX_THRESHOLD", "0.35"))
-TEXT_THRESHOLD = float(os.environ.get("TEXT_THRESHOLD", "0.25"))
-
-
-def encode_mask_png(mask: np.ndarray) -> str:
-    """Encode a segmentation mask and reject incomplete OpenCV output."""
-    mask_uint8 = (mask * 255).astype(np.uint8)
-    encoded, mask_buffer = cv2.imencode(".png", mask_uint8)
-    if (
-        not encoded
-        or not isinstance(mask_buffer, np.ndarray)
-        or mask_buffer.size == 0
-    ):
-        raise RuntimeError("Unable to encode segmentation mask.")
-
-    return base64.b64encode(mask_buffer).decode("utf-8")
 
 
 def detect_and_measure(

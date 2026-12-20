@@ -1,4 +1,3 @@
-import logging
 import threading
 
 import numpy as np
@@ -6,7 +5,6 @@ from starlette.concurrency import run_in_threadpool
 
 from vision_service.modules.food_analysis import serialization, visualization
 from vision_service.modules.food_analysis.contracts import (
-    MAX_FOOD_LABEL_LENGTH,
     is_positive_finite_number,
     validate_inference_result,
 )
@@ -14,7 +12,6 @@ from vision_service.modules.food_analysis.inference.pipeline import detect_and_m
 from vision_service.modules.food_analysis.types import InferenceResult, ScaleMap
 
 
-logger = logging.getLogger(__name__)
 _INFERENCE_LOCK = threading.Lock()
 
 

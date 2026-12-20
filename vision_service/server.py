@@ -10,7 +10,7 @@ Two deployment modes:
     launch(tunnel=True)     uvicorn + Cloudflare quick tunnel.
                             Use on Colab, which has no public IP.
 
-The tunnel is a transport detail. The app itself (api.py) is unchanged
+The tunnel is a transport detail. The FastAPI application remains in main.py
 by the choice of mode.
 """
 
