@@ -374,7 +374,7 @@ def test_build_nutrition_results_skips_invalid_density_and_mass():
 
     assert result == [{"food": "pizza", "mass_g": 90.0}]
     mock_search.assert_called_once_with("pizza")
-    mock_formatter.assert_called_once_with({"food": "pizza"}, 90.0)
+    mock_formatter.assert_called_once_with({"food": "pizza"}, mass_g=90.0)
 
 
 def test_build_response_preserves_masks_and_reports_exact_detection_count():

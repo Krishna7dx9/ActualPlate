@@ -87,10 +87,20 @@ def test_aggregator_rejects_invalid_food_records(bad_result):
 
 
 def test_aggregator_rejects_overflowed_totals():
+    nutrition = {
+        "calories": 1e308,
+        "protein": 0,
+        "fat": 0,
+        "carbohydrate": 0,
+        "sugar": 0,
+        "fiber": 0,
+        "sodium": 0,
+    }
+
     with pytest.raises(ValueError, match="calories"):
         aggregate_nutrition(
             [
-                {"nutrition": {"calories": 1e308}},
-                {"nutrition": {"calories": 1e308}},
+                {"nutrition": nutrition},
+                {"nutrition": nutrition},
             ]
         )
