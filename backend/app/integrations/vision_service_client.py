@@ -80,7 +80,6 @@ class VisionServiceClient:
         labels: list[str],
         media_type: str,
         scale_map: dict | None = None,
-        debug: bool = False,
         *,
         validate_mask_payloads: bool = True,
     ) -> dict:
@@ -93,7 +92,6 @@ class VisionServiceClient:
 
         data = {
             "labels": ",".join(labels),
-            "debug": "true" if debug else "false",
         }
 
         if scale_map is not None:
