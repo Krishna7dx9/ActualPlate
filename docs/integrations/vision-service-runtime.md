@@ -52,7 +52,7 @@ If VS Code already has a different interpreter cached, run Python: Select Interp
 ### Clean dependency/import/native check
 
     python -m pip check
-    python -m vision_service.dependency_smoke_test
+    RUN_VISION_DEPENDENCY_SMOKE=1 python -m unittest tests.integration.vision.test_dependency_smoke -v
 
 This integration test verifies pinned package versions, the official SAM2 commit, GroundingDINO/SAM2/MoGe imports, TorchVision's compiled NMS operator, OpenCV PNG encode/decode, CUDA tensor execution when CUDA is present, and runtime imports including psutil used by the server launcher.
 
