@@ -1,4 +1,6 @@
 import asyncio
+import threading
+from weakref import WeakKeyDictionary
 
 import numpy as np
 from starlette.concurrency import run_in_threadpool
@@ -14,9 +16,22 @@ from vision_service.modules.food_analysis.types import InferenceResult, ScaleMap
 from vision_service.modules.food_analysis.volume_calculator import calculate_food_volume
 
 
-# The semaphore waits asynchronously, so queued requests do not occupy worker
-# threads while they wait for a GPU inference slot. This limit is per process.
-_INFERENCE_SEMAPHORE = asyncio.Semaphore(VISION_MAX_CONCURRENT_INFERENCES)
+# Keep one semaphore per running event loop. ASGI normally has one loop per
+# worker process; the weak keys also keep TestClient-created loops independent.
+# Waiters yield asynchronously instead of occupying Starlette worker threads.
+_INFERENCE_CONCURRENCY_LIMIT = VISION_MAX_CONCURRENT_INFERENCES
+_INFERENCE_SEMAPHORES = WeakKeyDictionary()
+_INFERENCE_SEMAPHORES_LOCK = threading.Lock()
+
+
+def _get_inference_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    with _INFERENCE_SEMAPHORES_LOCK:
+        semaphore = _INFERENCE_SEMAPHORES.get(loop)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(_INFERENCE_CONCURRENCY_LIMIT)
+            _INFERENCE_SEMAPHORES[loop] = semaphore
+        return semaphore
 
 
 def build_detection_response(
@@ -130,7 +145,7 @@ async def analyze_food_image(
     request_id: str,
 ) -> dict:
     """Run the application use case while bounding synchronous model execution."""
-    async with _INFERENCE_SEMAPHORE:
+    async with _get_inference_semaphore():
         inference_result = await run_in_threadpool(
             detect_and_measure,
             image_bytes=image_bytes,
