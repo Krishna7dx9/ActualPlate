@@ -63,7 +63,6 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     
     payload_data = {
         "labels": "burger,fries",
-        "debug": "true",
         "scale_map": json.dumps(scale_map_payload) # Backend serializes this
     }
     
