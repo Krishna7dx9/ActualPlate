@@ -47,9 +47,7 @@ def main():
 
     depth = decode_npz(body["depth_map_b64"]).astype(np.float32)
     mask = decode_npz(body["foods"][0]["mask_b64"]).astype(bool)
-    f_px = float(body["focal_length_px"])
     print(f"  depth shape: {depth.shape}")
-    print(f"  focal_length_px: {f_px}")
 
     h, w = mask.shape
     ys, xs = np.where(mask)
@@ -63,13 +61,13 @@ def main():
     print(f"  mask bbox:   {bbox_w} x {bbox_h}  (W x H in mask coords)")
     print(f"  image shape: {w} x {h}")
 
-    # Approximate bagel physical size if the mask covers the bagel.
-    z_med = float(np.median(depth[mask]))
+    valid_food_depth = depth[mask]
+    valid_food_depth = valid_food_depth[np.isfinite(valid_food_depth) & (valid_food_depth > 0)]
+    if valid_food_depth.size == 0:
+        print("  no valid depth pixels overlap the food mask")
+        return
+    z_med = float(np.median(valid_food_depth))
     print(f"  depth median inside mask: {z_med:.4f} m")
-    print(f"  f_px  = {f_px:.1f}")
-    print(f"  implied physical width at that depth if mask = bagel:")
-    print(f"     {f_px * 0.10 / bbox_w:.4f}  (assuming bagel 0.10 m)")
-    print(f"     {f_px * 0.22 / bbox_w:.4f}  (assuming plate 0.22 m)")
 
     # Overlay.
     img = Image.open(jpg).convert("RGB").resize((w, h))
