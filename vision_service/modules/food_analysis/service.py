@@ -120,7 +120,6 @@ def build_detection_response(
         "foods": foods,
         "image_width": result.image_width,
         "image_height": result.image_height,
-        "focal_length_px": result.focal_length_px,
         "depth_unit": result.depth_unit,
         "request_id": request_id,
         "depth_b64": depth_b64,
@@ -139,7 +138,6 @@ def build_detection_response(
 async def analyze_food_image(
     image_bytes: bytes,
     labels: list[str],
-    focal_px_override: float | None,
     scale_map: ScaleMap,
     include_arrays: bool,
     request_id: str,
@@ -150,7 +148,6 @@ async def analyze_food_image(
             detect_and_measure,
             image_bytes=image_bytes,
             labels=labels,
-            focal_px_override=focal_px_override,
         )
 
     return await run_in_threadpool(
