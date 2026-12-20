@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,9 +10,15 @@ from weakref import WeakKeyDictionary
 import numpy as np
 import pytest
 import torch
+from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
 from PIL import Image
 from io import BytesIO
 
+os.environ.setdefault("VISION_API_TOKEN", "test-token")
+
+from vision_service.main import app
+from vision_service import config
 from vision_service.modules.food_analysis import service
 from vision_service.modules.food_analysis.inference import pipeline
 from vision_service.modules.food_analysis.inference.stages.depth_estimation import estimate_depth
@@ -576,3 +583,54 @@ def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
 
     assert len(responses) == 8
     assert maximum_active == 2
+
+
+
+@pytest.mark.parametrize(
+    "setting_value",
+    ["nan", "inf", "-inf", "-0.01", "1.01", "invalid"],
+)
+def test_detection_threshold_configuration_rejects_invalid_values(
+    monkeypatch,
+    setting_value,
+):
+    monkeypatch.setenv("BOX_THRESHOLD", setting_value)
+    with pytest.raises(ValueError, match="BOX_THRESHOLD"):
+        config._threshold_setting("BOX_THRESHOLD", 0.35)
+
+
+@pytest.mark.parametrize("setting_value", ["0", "-1", "1.5", "invalid"])
+def test_inference_concurrency_setting_requires_a_positive_integer(
+    monkeypatch,
+    setting_value,
+):
+    monkeypatch.setenv("VISION_MAX_CONCURRENT_INFERENCES", setting_value)
+    with pytest.raises(ValueError, match="VISION_MAX_CONCURRENT_INFERENCES"):
+        config._positive_int_setting("VISION_MAX_CONCURRENT_INFERENCES", 1)
+
+
+def test_router_returns_controlled_error_for_known_inference_stage_failure():
+    client = TestClient(app)
+    with patch(
+        "vision_service.modules.food_analysis.router.service.analyze_food_image",
+        new_callable=AsyncMock,
+        side_effect=InferenceStageError("detection", "private model details"),
+    ):
+        response = client.post(
+            "/detect",
+            files={
+                "file": (
+                    "meal.png",
+                    make_image_bytes(),
+                    "image/png",
+                )
+            },
+            data={"labels": "rice"},
+            headers={"x-api-token": "test-token"},
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Vision inference could not be completed."
+    }
+    assert "private model details" not in response.text
