@@ -10,6 +10,7 @@ from vision_service.modules.food_analysis.contracts import (
 )
 from vision_service.modules.food_analysis.inference.pipeline import detect_and_measure
 from vision_service.modules.food_analysis.types import InferenceResult, ScaleMap
+from vision_service.modules.food_analysis.volume_calculator import calculate_food_volume
 
 
 _INFERENCE_LOCK = threading.Lock()
@@ -78,62 +79,24 @@ def build_detection_response(
             "mask_b64": getattr(food, "mask_b64", None),
         }
 
-        # Preserve the active production calculation unchanged in this
-        # structural branch. Its extraction to volume_calculator.py belongs
-        # to the dedicated volume-calculation branch.
         if thickness_cm is not None and diameter_cm is not None:
-            food_depth = result.depth_map[mask]
-            finite_food_depth = food_depth[np.isfinite(food_depth)]
-            bbox = getattr(food, "bbox", None)
-            bbox_is_valid = (
-                isinstance(bbox, (list, tuple, np.ndarray))
-                and len(bbox) == 4
-                and all(
-                    isinstance(value, (int, float, np.number))
-                    and not isinstance(value, (bool, np.bool_))
-                    and np.isfinite(float(value))
-                    and float(value) >= 0
-                    for value in bbox
+            food_record.update(
+                calculate_food_volume(
+                    depth_map=result.depth_map,
+                    mask=mask,
+                    bbox=getattr(food, "bbox", None),
+                    thickness_cm=thickness_cm,
+                    diameter_cm=diameter_cm,
                 )
-                and float(bbox[2]) > float(bbox[0])
-                and float(bbox[3]) > float(bbox[1])
             )
-
-            if len(finite_food_depth) > 0 and bbox_is_valid:
-                min_depth = float(np.min(finite_food_depth))
-                max_depth = float(np.max(finite_food_depth))
-                if max_depth > min_depth:
-                    normalized = (max_depth - result.depth_map) / (max_depth - min_depth)
-                    normalized = np.clip(normalized, 0, 1)
-                    normalized = np.where(np.isfinite(normalized), normalized, 0.0)
-                else:
-                    normalized = np.zeros_like(result.depth_map)
-
-                real_height = normalized * float(thickness_cm)
-                bbox_width_px = float(bbox[2]) - float(bbox[0])
-                cm_per_px = float(diameter_cm) / bbox_width_px
-                pixel_area_cm2 = cm_per_px ** 2
-                volume_cm3 = float(np.sum(real_height[mask]) * pixel_area_cm2)
-
-                if (
-                    is_positive_finite_number(volume_cm3)
-                    and is_positive_finite_number(cm_per_px)
-                ):
-                    food_record["volume_cm3"] = volume_cm3
-                    food_record["volume_status"] = "valid"
-                    food_record["scale_factor_applied"] = cm_per_px
-                else:
-                    food_record["volume_cm3"] = None
-                    food_record["volume_status"] = "unreliable"
-                    food_record["volume_error"] = "Calculated volume is not positive and finite"
-            else:
-                food_record["volume_cm3"] = None
-                food_record["volume_status"] = "unreliable"
-                food_record["volume_error"] = "Insufficient finite depth or invalid bounding box"
         else:
-            food_record["volume_cm3"] = None
-            food_record["volume_status"] = "unreliable"
-            food_record["volume_error"] = "No scale available or label mismatch"
+            food_record.update(
+                {
+                    "volume_cm3": None,
+                    "volume_status": "unreliable",
+                    "volume_error": "No scale available or label mismatch",
+                }
+            )
 
         if include_arrays:
             mask_array = serialization.downsample_u8(np.asarray(mask, dtype=np.uint8))
