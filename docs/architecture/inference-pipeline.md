@@ -24,10 +24,10 @@ stages.
    per-food depth statistics, and assembles `InferenceResult`. When no valid
    depth overlaps one food mask, its depth statistics are `null`; that
    food remains in the response and its volume is marked unreliable.
-7. `food_analysis/service.py` validates the result, calls the centralized
-   volume calculator for each food with complete scale inputs, and builds the
-   HTTP response. Optional array serialization remains in the application
-   service.
+7. `food_analysis/response_builder.py` validates the inference result, resolves
+   each food's supplied scale measurements, invokes the volume calculator,
+   serializes masks/depth previews, and validates the public `/detect` response.
+   `food_analysis/service.py` only orchestrates inference and response building.
 
 ## Stage contracts
 
@@ -39,8 +39,14 @@ The model-specific implementations live in:
 | `inference/stages/segmentation.py` | RGB uint8 image, `DetectionBatch`, SAM2 predictor | `SegmentationBatch`: same IDs and one non-empty boolean mask per detection |
 | `inference/stages/depth_estimation.py` | RGB uint8 image, MoGe-2 model, device | `DepthEstimate`: source-sized metric depth map; invalid pixels are `NaN` |
 
-The stage data structures are declared in
-`inference/types.py`. `pipeline.py` is responsible for stage order,
+The stage data structures and internal `FoodDetection`/`InferenceResult`
+types are declared in `inference/types.py`. Internal result validation lives
+in `inference/contracts.py`; API response types live in
+`food_analysis/types.py`, and the serialized `/detect` contract lives in
+`food_analysis/contracts.py`. Model-specific constructors are isolated in
+`food_analysis/providers/`; `inference/models.py` owns the process-scoped
+model lifecycle and delegates loading to those providers. `pipeline.py` is
+responsible for stage order,
 cross-stage identity and geometry checks, and final inference-result assembly.
 It does not implement model-specific tensor preprocessing or model calls.
 
@@ -61,10 +67,10 @@ immutable MoGe source revision, builds the V2 source as a service-owned
 runtime package, and preserves the upstream license. It deliberately does not
 install MoGe's distribution metadata, which also declares unused MoGe V3/demo
 dependencies. Runtime dependencies are centrally declared in
-`vision_service/requirements.txt`; CI and `bootstrap.sh` use the same
+`vision_service/requirements.txt`; CI and `scripts/vision_service/bootstrap.sh` use the same
 installer before running `pip check` and the import smoke test.
 The service uses `opencv-python-headless` only to avoid conflicting GUI and
-headless OpenCV wheels. `bootstrap.sh` runs `pip check` and the dependency
+headless OpenCV wheels. `scripts/vision_service/bootstrap.sh` runs `pip check` and the dependency
 import smoke test before launching the API. The smoke test does not download
 model weights or prove GPU inference. The former
 `Ruicheng/moge-2-vitl-normal` Hugging Face repository was migrated and its
@@ -95,9 +101,11 @@ longer accepts `focal_px` or returns `focal_length_px`.
 
 ## Active volume calculation
 
-`food_analysis/service.py` owns response construction and invokes
-`food_analysis/volume_calculator.py`. Volume calculation is not performed in
-`router.py` or `inference/pipeline.py`. The calculator receives the source
+`food_analysis/response_builder.py` owns response construction and invokes
+`food_analysis/volume_calculator.py`. The application use case in
+`food_analysis/service.py` coordinates pipeline execution and response
+building. Volume calculation is not performed in `router.py` or
+`inference/pipeline.py`. The calculator receives the source
 depth map, matching boolean food mask, image-space bounding box, and explicit
 positive finite thickness and diameter. It preserves the selected formula:
 normalize depth within the mask, multiply by thickness, derive pixel area from

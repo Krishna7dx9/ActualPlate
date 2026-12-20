@@ -13,7 +13,7 @@ from PIL import Image
 os.environ["VISION_API_TOKEN"] = "test-token"
 
 from vision_service.main import app
-from vision_service.modules.food_analysis.types import InferenceResult, FoodDetection
+from vision_service.modules.food_analysis.inference.types import InferenceResult, FoodDetection
 
 client = TestClient(app)
 

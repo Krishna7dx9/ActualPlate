@@ -42,6 +42,9 @@ jobs:
         # Install other required dependencies
         pip install fastapi httpx python-multipart scipy numpy requests python-dotenv openai opencv-python-headless pillow==13.0.0
 
+    - name: Validate Vision Service notebook bootstrap syntax
+      run: bash -n scripts/vision_service/bootstrap.sh
+
     - name: Run Fast Tests
       env:
         # Inject fake tokens so the app doesn't crash on import
@@ -58,10 +61,13 @@ jobs:
         FATSECRET_LIVE_TESTS: "0"
       run: |
         # This must skip without contacting the external provider.
-        pytest integration_tests/test_fatsecret_live.py -m integration -v
+        pytest tests/integration/backend/test_fatsecret_live.py -m integration -v
 
   vision-service-dependency-contract:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     env:
       VISION_API_TOKEN: "dependency-smoke-test-token"
       SAM2_BUILD_CUDA: "0"
@@ -74,14 +80,14 @@ jobs:
     - name: Check out repository
       uses: actions/checkout@v7
 
-    - name: Set up Python 3.11
+    - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v7
       with:
-        python-version: "3.11"
+        python-version: "${{ matrix.python-version }}"
         cache: 'pip'
 
     - name: Set up pinned Vision Service dependencies in the clean CI interpreter
-      run: python -m vision_service.install_dependencies
+      run: python -m scripts.vision_service.install_dependencies
 
     - name: Build and install pinned MoGe V2 runtime package
       run: python scripts/install_moge_v2_runtime.py

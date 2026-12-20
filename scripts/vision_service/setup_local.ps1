@@ -3,7 +3,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $RepoRoot
 
 $Python = Join-Path $RepoRoot "vision_service/.venv/Scripts/python.exe"
@@ -22,7 +22,7 @@ $env:RUN_VISION_DEPENDENCY_SMOKE = "1"
 & $Python -m pip install --upgrade pip setuptools wheel
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $Python -m vision_service.install_dependencies
+& $Python -m scripts.vision_service.install_dependencies
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not $SkipMoGe) {

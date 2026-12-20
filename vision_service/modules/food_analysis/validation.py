@@ -12,8 +12,8 @@ from vision_service.config import (
     MAX_IMAGE_WIDTH,
     SUPPORTED_MEDIA_TYPES,
 )
-from vision_service.modules.food_analysis.contracts import is_positive_finite_number
-from vision_service.modules.food_analysis.types import ScaleMap
+from vision_service.modules.food_analysis.numbers import is_positive_finite_number
+from vision_service.modules.food_analysis.domain import ScaleMap
 
 
 _ALLOWED_FORM_FIELDS = frozenset(

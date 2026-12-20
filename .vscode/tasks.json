@@ -4,7 +4,7 @@
     {
       "label": "Vision Service: Create local CPU environment",
       "type": "shell",
-      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File vision_service/setup_local.ps1",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/vision_service/setup_local.ps1",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -14,7 +14,7 @@
     {
       "label": "Vision Service: Verify local environment",
       "type": "shell",
-      "command": "& 'vision_service/.venv/Scripts/python.exe' -m pip check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & 'vision_service/.venv/Scripts/python.exe' -m vision_service.dependency_smoke_test",
+      "command": "& 'vision_service/.venv/Scripts/python.exe' -m pip check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:VISION_TORCH_INDEX_URL='https://download.pytorch.org/whl/cpu'; $env:VISION_REQUIRE_CUDA='0'; $env:VISION_API_TOKEN='local-dependency-smoke-test-token'; $env:RUN_VISION_DEPENDENCY_SMOKE='1'; & 'vision_service/.venv/Scripts/python.exe' -m unittest tests.integration.vision.test_dependency_smoke -v; exit $LASTEXITCODE",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": {

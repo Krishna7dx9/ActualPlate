@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from vision_service.install_dependencies import (
+from scripts.vision_service.install_dependencies import (
     read_runtime_dependency_contract,
     resolve_torch_index_url,
 )
@@ -60,16 +60,16 @@ def test_manifest_remains_separate_from_backend_root_requirements():
     assert "sam-2 @ git+" in vision_manifest
 
 
-
-def test_huggingface_hub_is_pinned_for_transformers_and_moge_compatibility():
+def test_runtime_manifest_contains_only_direct_application_dependencies():
     root = Path(__file__).resolve().parents[3]
     manifest = (root / "vision_service" / "requirements.txt").read_text(encoding="utf-8")
 
     assert "transformers==5.27.1" in manifest
     assert "huggingface-hub==2.8.0" in manifest
-    assert "psutil==7.2.2" in manifest
+    assert "psutil==" not in manifest
+    assert "requests==" not in manifest
+    assert "nest-asyncio==" not in manifest
     assert "utils3d-moge.git@62f09d58509485564e24d5d9f6aac9ee9ebc0c37" in manifest
-
 
 
 def test_cuda_runtime_wheel_mapping_is_explicit():

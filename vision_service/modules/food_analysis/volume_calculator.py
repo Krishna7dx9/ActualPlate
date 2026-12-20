@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-from vision_service.modules.food_analysis.contracts import is_positive_finite_number
+from vision_service.modules.food_analysis.numbers import is_positive_finite_number
 
 
 def _unreliable(error: str) -> dict:

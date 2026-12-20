@@ -19,7 +19,8 @@ EXPECTED_VERSIONS = {
     "pillow": "13.0.0",
     "scipy": "1.17.1",
     "huggingface-hub": "2.8.0",
-    "psutil": "7.2.2",
+    "fastapi": "0.139.0",
+    "uvicorn": "0.58.0",
 }
 EXPECTED_SAM2_COMMIT = "2b90b9f5ceec907a1c18123530e92e794ad901a4"
 EXPECTED_MOGE_DISTRIBUTION = "actualplate-moge-v2-runtime"
@@ -57,13 +58,11 @@ def _verify_sam2_source() -> str:
 def main() -> int:
     import cv2
     import moderngl
-    import nest_asyncio
     import numpy as np
-    import psutil
-    import requests
     import scipy
     import torch
     import torchvision
+    import uvicorn
     import utils3d_moge as utils3d
     from fastapi import FastAPI
     from PIL import Image
@@ -75,17 +74,15 @@ def main() -> int:
     from moge.model.v2 import MoGeModel
 
     from vision_service.config import MOGE_MODEL_ID
+    from vision_service.main import app
     from vision_service.modules.food_analysis.inference.models import get_model_status
-    from vision_service.server import launch
 
     for distribution, expected in EXPECTED_VERSIONS.items():
         _require_version(distribution, expected)
     sam2_version = _verify_sam2_source()
     moge_version = _require_version(EXPECTED_MOGE_DISTRIBUTION, EXPECTED_MOGE_VERSION)
 
-    # Verify the exact Transformers methods used by detection.py and the model
-    # loading methods used by models.py. The real checkpoint path is exercised
-    # by verify_model_inference.py on the deployment host.
+    # Check the exact Transformers API and model-loader methods used by inference.
     processor_parameters = inspect.signature(
         GroundingDinoProcessor.post_process_grounded_object_detection
     ).parameters
@@ -105,8 +102,7 @@ def main() -> int:
     if not callable(getattr(MoGeModel, "from_pretrained", None)):
         raise RuntimeError("Pinned MoGe V2 model has no from_pretrained loader.")
 
-    # Check that the PyTorch wheel's embedded CUDA runtime matches the selected
-    # official wheel index, even on CPU-only CI hosts.
+    # Check that the PyTorch wheel's embedded CUDA runtime matches the selected index.
     torch_build = os.environ.get(
         "VISION_TORCH_INDEX_URL",
         "https://download.pytorch.org/whl/cu126",
@@ -125,7 +121,6 @@ def main() -> int:
             f"expected {expected_cuda!r}, found {torch.version.cuda!r}."
         )
 
-    # Exercise TorchVision's compiled operator against the installed torch ABI.
     boxes = torch.tensor(
         [[0.0, 0.0, 10.0, 10.0], [1.0, 1.0, 9.0, 9.0]],
         dtype=torch.float32,
@@ -135,7 +130,7 @@ def main() -> int:
     if kept.tolist() != [0]:
         raise RuntimeError("TorchVision NMS native operator returned an unexpected result.")
 
-    # Exercise OpenCV's native codec path and ensure no GUI wheel shadows it.
+    # Exercise OpenCV native codec support and reject conflicting GUI distributions.
     test_image = np.zeros((8, 8, 3), dtype=np.uint8)
     encoded_ok, encoded = cv2.imencode(".png", test_image)
     if not encoded_ok or cv2.imdecode(encoded, cv2.IMREAD_COLOR) is None:
@@ -187,17 +182,14 @@ def main() -> int:
     print(f"SAM2: {SAM2ImagePredictor.__name__} / {sam2_version} / {EXPECTED_SAM2_COMMIT}")
     print(f"MoGe V2: {MoGeModel.__module__} / {moge_version}")
     print(f"MoGe model ID: {MOGE_MODEL_ID}")
+    print(f"Uvicorn: {uvicorn.__version__}")
+    print(f"FastAPI application: {app.title}")
     print(
-        f"Runtime dependencies: psutil={psutil.__version__}, "
-        f"moderngl={importlib.metadata.version('moderngl')}"
+        f"Application imports: FastAPI={FastAPI.__name__}, PIL={Image.__name__}, "
+        f"moderngl={moderngl.__name__}, utils3d={utils3d.__name__}"
     )
     print(f"Model state: {get_model_status()['state']}")
-    print(
-        f"Server import: {launch.__name__}; FastAPI: {FastAPI.__name__}; "
-        f"PIL: {Image.__name__}; utils3d: {utils3d.__name__}; "
-        f"requests: {requests.__version__}; nest_asyncio: {nest_asyncio.__name__}"
-    )
-    print("Pinned dependencies, model imports, TorchVision native ops and OpenCV codecs passed.")
+    print("Pinned dependencies, model imports, API entry point, native ops and codecs passed.")
     print("Model checkpoints were not loaded; run verify_model_inference on the deployment GPU.")
     return 0
 
