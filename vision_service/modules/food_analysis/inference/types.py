@@ -48,7 +48,6 @@ class SegmentationBatch:
 
 @dataclass(frozen=True)
 class DepthEstimate:
-    """Validated MoGe-2 depth and focal-length output."""
+    """Validated MoGe-2 metric depth map in source-image coordinates."""
 
     depth_map: np.ndarray = field(repr=False, compare=False)
-    focal_length_px: float
