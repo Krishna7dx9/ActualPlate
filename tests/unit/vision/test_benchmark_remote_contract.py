@@ -27,7 +27,7 @@ def test_remote_benchmark_authenticates_and_uses_actual_media_type(
         "depth_map_b64": _encode_npz(depth),
         "foods": [{"mask_b64": _encode_npz(mask)}],
         "image_width": 128,
-        }
+    }
     captured = {}
 
     class FakeResponse:
