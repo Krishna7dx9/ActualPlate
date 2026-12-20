@@ -19,13 +19,13 @@ review date, and approval before release.
 
 ## Required verification before deployment
 
-- [ ] Clean environment installation using `vision_service/requirements.txt`
+- [ ] Clean environment installation using `vision_service/requirements.txt`, `python -m scripts.vision_service.install_dependencies`,
       and `python scripts/install_moge_v2_runtime.py`.
 - [ ] `python -m pip check` passes.
-- [ ] `python -m vision_service.dependency_smoke_test` passes.
+- [ ] `RUN_VISION_DEPENDENCY_SMOKE=1 python -m unittest tests.integration.vision.test_dependency_smoke -v` passes.
 - [ ] On the target CUDA deployment host, run the complete production inference
       smoke test with a real, representative food photo:
-      `VISION_REQUIRE_CUDA=1 VISION_DEVICE=cuda:0 python -m vision_service.verify_model_inference --image /path/to/food-photo.jpg --labels pizza,burger,fries`.
+      `VISION_REQUIRE_CUDA=1 VISION_DEVICE=cuda:0 python -m scripts.vision_service.verify_model_inference --image /path/to/food-photo.jpg --labels pizza,burger,fries`.
 - [ ] Confirm the configured model IDs and checkpoint revisions are the
       intended release versions.
 - [ ] Run representative food-image inference and evaluate detection,

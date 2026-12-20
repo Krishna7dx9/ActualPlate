@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
-REQUIREMENTS = Path(__file__).with_name("requirements.txt")
+ROOT = Path(__file__).resolve().parents[2]
+REQUIREMENTS = ROOT / "vision_service" / "requirements.txt"
 ALLOWED_TORCH_BUILDS = {"cpu", "cu126", "cu130", "cu132"}
 EXPECTED_SAM2_REPOSITORY = "https://github.com/facebookresearch/sam2.git"
 
@@ -96,9 +96,9 @@ def _run(command: list[str], *, env: dict[str, str]) -> None:
 
 
 def main() -> int:
-    if sys.version_info < (3, 11) or sys.version_info >= (3, 13):
+    if sys.version_info < (3, 11) or sys.version_info >= (3, 14):
         raise RuntimeError(
-            "Vision Service supports Python >=3.11,<3.13; "
+            "Vision Service supports Python >=3.11,<3.14; "
             f"current interpreter is {sys.version.split()[0]}."
         )
 
