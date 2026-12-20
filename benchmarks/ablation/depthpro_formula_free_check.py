@@ -1,22 +1,22 @@
 """
-Formula-free check on Depth Pro's absolute accuracy on real photos.
+Formula-free check of MoGe-2 metric depth on real food photos.
 
 For each image:
 
-  1. Send to Colab /detect. Get back depth_map (meters) and mask.
+  1. Send the image to Vision Service /detect and receive MoGe depth (metres) and a segmentation mask.
   2. Measure w_px = the bagel's pixel width (horizontal extent of
      the mask at its widest row).
   3. Compute Z_implied = f_px * D_bagel_m / w_px.
      D_bagel is the physical diameter of a typical bagel. The
      SimpleFood45 bagels are ~10 cm. This is a fixed prior, not
      measured from the image.
-  4. Read Z_depthpro = median of Depth Pro's depth values inside
+  4. Read Z_MoGe = median of MoGe-2's depth values inside
      the mask.
-  5. Compare. If Depth Pro is accurate, |Z_depthpro - Z_implied|
+  5. Compare. If MoGe-2 is accurate, |Z_MoGe - Z_implied|
      / Z_implied should be small (the spread comes from bagel
      size variation, calibration uncertainty, and edge effects).
 
-No ray-plane formula involved. This isolates whether Depth Pro's
+No ray-plane formula involved. This isolates whether MoGe-2's
 metric depth is correct on real photos. Nothing else can explain
 a large gap.
 
@@ -80,16 +80,16 @@ def check_one(item, endpoint, focal_px):
 
     focal_for_grid = float(focal_px) * depth.shape[1] / source_width
     z_implied = focal_for_grid * D_BAGEL_M / w_px
-    z_depthpro = float(np.median(valid_food_depth))
+    z_moge = float(np.median(valid_food_depth))
 
-    rel_err = abs(z_depthpro - z_implied) / z_implied
+    rel_err = abs(z_moge - z_implied) / z_implied
 
     return {
         "item_id": item.id,
         "f_px": float(focal_px),
         "w_px": int(w_px),
         "z_implied_m": float(z_implied),
-        "z_depthpro_m": float(z_depthpro),
+        "z_moge_m": float(z_moge),
         "rel_err": float(rel_err),
     }
 
@@ -109,7 +109,7 @@ def main(argv=None):
         endpoint = endpoint.rstrip("/") + "/detect"
 
     print("=" * 72)
-    print("FORMULA-FREE DEPTH PRO CHECK")
+    print("FORMULA-FREE MOGE-2 CHECK")
     print("=" * 72)
     print(f"  endpoint: {endpoint}")
     print(f"  D_bagel prior: {D_BAGEL_M*100:.1f} cm")
@@ -138,7 +138,7 @@ def main(argv=None):
         print(
             f"    f_px={r['f_px']:.1f}  w_px={r['w_px']}  "
             f"Z_implied={r['z_implied_m']:.3f} m  "
-            f"Z_depthpro={r['z_depthpro_m']:.3f} m  "
+            f"Z_MoGe={r['z_moge_m']:.3f} m  "
             f"err={r['rel_err']*100:.1f}%"
         )
 
@@ -162,16 +162,16 @@ def main(argv=None):
 
     print()
     if n_ok >= len(results) - 1:
-        print("  [PASS] Depth Pro's absolute metric depth agrees with")
+        print("  [PASS] MoGe-2's absolute metric depth agrees with")
         print("         the formula-free estimate on real photos.")
-        print("         The pipeline's volume error is NOT from Depth Pro.")
+        print("         The pipeline's volume error is NOT from MoGe-2.")
         print("         Look at the formula and the plane fit.")
     elif n_bad >= len(results) - 1:
-        print("  [FAIL] Depth Pro's absolute metric depth disagrees with")
+        print("  [FAIL] MoGe-2's absolute metric depth disagrees with")
         print("         the formula-free estimate on real photos.")
-        print("         Depth Pro is confirmed as a source of error.")
+        print("         MoGe-2 is confirmed as a source of error.")
     else:
-        print("  [MIXED] Depth Pro agrees on some items, disagrees on others.")
+        print("  [MIXED] MoGe-2 agrees on some items, disagrees on others.")
         print("          Inspect the per-item lines above.")
 
 
