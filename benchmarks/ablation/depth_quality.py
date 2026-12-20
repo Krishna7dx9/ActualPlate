@@ -112,9 +112,10 @@ def depth_pro_predictor(item):
     image, _, f_px = depth_pro.load_rgb(str(item.rgb_path))
 
     if f_px is None:
-        # PNG has no EXIF. Fall back to a documented default FOV.
-        h, w = np.asarray(image).shape[:2]
-        f_px = 0.5 * w / np.tan(np.deg2rad(50.0 / 2))
+        raise ValueError(
+            "Depth Pro did not provide an image focal estimate; "
+            "the diagnostic will not invent a camera field of view."
+        )
 
     with torch.no_grad():
         pred = model.infer(transform(image).to("cuda"), f_px=f_px)
