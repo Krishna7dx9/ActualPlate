@@ -28,7 +28,9 @@ production estimator.
 - `benchmarks/ablation/mesh_projector_audit.py` retains a direct mesh-volume
   audit using `trimesh`. It does not estimate image-derived food volume.
 - The MetaFood3D and SimpleFood45 dataset adapters remain because they support
-  other dataset/depth diagnostics.
+  other dataset/depth diagnostics. MetaFood3D's normalized PNG depth is an
+  ordinal proxy, not calibrated metric ground truth; do not use it to claim
+  absolute depth or food-volume accuracy.
 - `benchmarks/ablation/depth_quality.py`,
   `depthpro_formula_free_check.py`, and `focal_audit.py` remain independent
   depth or metadata diagnostics; none imports the deleted estimator.
