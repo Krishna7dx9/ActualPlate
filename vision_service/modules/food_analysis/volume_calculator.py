@@ -44,13 +44,26 @@ def calculate_food_volume(
         and float(bbox[3]) > float(bbox[1])
     )
 
-    food_depth = depth_map[mask]
-    finite_food_depth = food_depth[np.isfinite(food_depth)]
-    if len(finite_food_depth) == 0 or not bbox_is_valid:
+    valid_food_mask = mask & np.isfinite(depth_map) & (depth_map > 0)
+    if not bbox_is_valid:
         return {
             "volume_cm3": None,
             "volume_status": "unreliable",
-            "volume_error": "Insufficient finite depth or invalid bounding box",
+            "volume_error": "Invalid food bounding box",
+        }
+    if not np.all(valid_food_mask[mask]):
+        return {
+            "volume_cm3": None,
+            "volume_status": "unreliable",
+            "volume_error": "Depth map contains invalid pixels within the food mask",
+        }
+
+    finite_food_depth = depth_map[valid_food_mask]
+    if finite_food_depth.size == 0:
+        return {
+            "volume_cm3": None,
+            "volume_status": "unreliable",
+            "volume_error": "No valid depth pixels overlap the food mask",
         }
 
     min_depth = float(np.min(finite_food_depth))
@@ -66,7 +79,7 @@ def calculate_food_volume(
     bbox_width_px = float(bbox[2]) - float(bbox[0])
     cm_per_px = float(diameter_cm) / bbox_width_px
     pixel_area_cm2 = cm_per_px ** 2
-    volume_cm3 = float(np.sum(real_height[mask]) * pixel_area_cm2)
+    volume_cm3 = float(np.sum(real_height[valid_food_mask]) * pixel_area_cm2)
 
     if (
         is_positive_finite_number(volume_cm3)
