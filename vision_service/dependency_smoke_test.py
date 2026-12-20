@@ -16,13 +16,11 @@ def main() -> int:
     import scipy
     import torch
     import transformers
-    from huggingface_hub import hf_hub_download
     from moge.model.v2 import MoGeModel
     from sam2.sam2_image_predictor import SAM2ImagePredictor
 
     from vision_service.config import MOGE_MODEL_ID
     from vision_service.modules.food_analysis.inference.models import (
-        ensure_models_loaded,
         get_model_status,
     )
 
