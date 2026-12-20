@@ -44,7 +44,7 @@ SAM2_MODEL_ID = os.environ.get(
 )
 MOGE_MODEL_ID = os.environ.get(
     "MOGE_MODEL_ID",
-    "Ruicheng/moge-2-vitl-normal",
+    "microsoft/moge-2-vitl-normal",
 )
 
 # "auto" selects CUDA when available and otherwise CPU. Explicit device
@@ -67,7 +67,7 @@ VISION_MAX_CONCURRENT_INFERENCES = _positive_int_setting(
 )
 
 VISION_API_TITLE = "ActualPlate Vision API"
-VISION_API_VERSION = "1.0.0"
+VISION_API_VERSION = "2.0.0"
 MAX_ARRAY_SIDE = 512
 MAX_FOOD_LABEL_LENGTH = 100
 

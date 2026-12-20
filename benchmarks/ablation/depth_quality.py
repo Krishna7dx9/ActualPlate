@@ -73,7 +73,7 @@ class DepthQualityRow:
     verdict: str
 
 
-DepthPredictor = Callable  # (item) -> (depth_map, focal_length_px)
+DepthPredictor = Callable  # (item) -> (depth_map, optional predictor focal; not used for volume calibration)
 
 
 # ----------------------------------------------------------------------
@@ -85,7 +85,7 @@ def depth_pro_predictor(item):
     """
     Run Apple Depth Pro on the item's RGB render.
 
-    Returns (depth_map, focal_length_px).
+    Returns (depth_map, focal_length_px) for the standalone Depth Pro diagnostic.
 
     Requires the checkpoint at /content/ml-depth-pro/checkpoints/depth_pro.pt
     and chdirs into /content/ml-depth-pro so Depth Pro's hardcoded
@@ -125,15 +125,8 @@ def depth_pro_predictor(item):
     return depth_map, float(f_px)
 
 
-def remote_predictor(item, focal_px=None):
-    """
-    Ask the Colab /detect endpoint for predictions.
-
-    If focal_px is provided, it is sent as the `focal_px` form
-    field, which the server forwards to Depth Pro as the focal
-    override. Used by the diagnostic to test whether Depth Pro's
-    internal focal guess is the source of the volume error.
-    """
+def remote_predictor(item):
+    """Fetch depth/masks; return only independently supplied dataset calibration."""
     from benchmarks.ablation.remote import predictions_from_endpoint
 
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
@@ -145,10 +138,8 @@ def remote_predictor(item, focal_px=None):
     if not endpoint.endswith("/detect"):
         endpoint = endpoint.rstrip("/") + "/detect"
 
-    preds = predictions_from_endpoint(
-        item, endpoint, focal_px=focal_px
-    )
-    return preds.depth_map, preds.focal_length_px
+    preds = predictions_from_endpoint(item, endpoint)
+    return preds.depth_map, None
 
 
 PREDICTORS = {

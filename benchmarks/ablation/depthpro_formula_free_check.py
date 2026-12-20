@@ -1,35 +1,39 @@
 """
-Formula-free check on Depth Pro's absolute accuracy on real photos.
+Formula-free check of MoGe-2 metric depth on real food photos.
 
 For each image:
 
-  1. Send to Colab /detect. Get back depth_map (meters), mask, focal.
+  1. Send the image to Vision Service /detect and receive MoGe depth (metres) and a segmentation mask.
   2. Measure w_px = the bagel's pixel width (horizontal extent of
      the mask at its widest row).
   3. Compute Z_implied = f_px * D_bagel_m / w_px.
      D_bagel is the physical diameter of a typical bagel. The
      SimpleFood45 bagels are ~10 cm. This is a fixed prior, not
      measured from the image.
-  4. Read Z_depthpro = median of Depth Pro's depth values inside
+  4. Read Z_MoGe = median of MoGe-2's depth values inside
      the mask.
-  5. Compare. If Depth Pro is accurate, |Z_depthpro - Z_implied|
+  5. Compare. If MoGe-2 is accurate, |Z_MoGe - Z_implied|
      / Z_implied should be small (the spread comes from bagel
-     size variation, focal estimation, and edge effects).
+     size variation, calibration uncertainty, and edge effects).
 
-No ray-plane formula involved. This isolates whether Depth Pro's
-metric depth is correct on real photos. Nothing else can explain
-a large gap.
+No ray-plane formula is involved. This is a consistency check between
+MoGe-2 depth, a physical-size prior and an independently supplied
+calibration. A mismatch does not isolate one cause: food-size variation,
+camera calibration, segmentation and depth scale can all contribute.
 
-Requires a live Colab tunnel and VISION_INFERENCE_ENDPOINT in .env.
+Requires a live Vision Service endpoint and an independently calibrated focal length.
 """
 
 from __future__ import annotations
 
+import argparse
+import math
 import os
 import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 try:
     from dotenv import load_dotenv
@@ -57,35 +61,47 @@ def mask_width(mask: np.ndarray) -> int:
     return int(row_counts.max())
 
 
-def check_one(item, endpoint):
+def check_one(item, endpoint, focal_px):
     preds = predictions_from_endpoint(item, endpoint, timeout_s=300)
     depth = preds.depth_map
     mask = preds.mask
-    f_px = preds.focal_length_px
-
-    if mask.sum() < 100:
+    valid_mask = mask & np.isfinite(depth) & (depth > 0)
+    valid_food_depth = depth[valid_mask]
+    if valid_food_depth.size < 100:
         return None
 
-    w_px = mask_width(mask)
+    w_px = mask_width(valid_mask)
     if w_px < 10:
         return None
 
-    z_implied = f_px * D_BAGEL_M / w_px
-    z_depthpro = float(np.median(depth[mask]))
+    with Image.open(item.rgb_path) as source_image:
+        source_width = source_image.width
+    if source_width <= 0:
+        raise ValueError("Source image width is invalid.")
 
-    rel_err = abs(z_depthpro - z_implied) / z_implied
+    focal_for_grid = float(focal_px) * depth.shape[1] / source_width
+    z_implied = focal_for_grid * D_BAGEL_M / w_px
+    z_moge = float(np.median(valid_food_depth))
+
+    rel_err = abs(z_moge - z_implied) / z_implied
 
     return {
         "item_id": item.id,
-        "f_px": float(f_px),
+        "f_px": float(focal_px),
         "w_px": int(w_px),
         "z_implied_m": float(z_implied),
-        "z_depthpro_m": float(z_depthpro),
+        "z_moge_m": float(z_moge),
         "rel_err": float(rel_err),
     }
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Check metric depth against a physical-size prior and an independently calibrated focal length.")
+    parser.add_argument("--focal-px", type=float, required=True, help="Independently calibrated focal length in original-image pixels.")
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.focal_px) or args.focal_px <= 0:
+        parser.error("--focal-px must be positive and finite")
+
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
     if not endpoint:
         print("Set VISION_INFERENCE_ENDPOINT in .env or the environment.")
@@ -94,10 +110,11 @@ def main():
         endpoint = endpoint.rstrip("/") + "/detect"
 
     print("=" * 72)
-    print("FORMULA-FREE DEPTH PRO CHECK")
+    print("FORMULA-FREE MOGE-2 CHECK")
     print("=" * 72)
     print(f"  endpoint: {endpoint}")
     print(f"  D_bagel prior: {D_BAGEL_M*100:.1f} cm")
+    print(f"  supplied calibration: {args.focal_px:.1f} px (original image grid)")
     print(f"  tolerance:    +/- {TOLERANCE*100:.0f}%")
     print()
 
@@ -111,7 +128,7 @@ def main():
     for i, item in enumerate(items, 1):
         print(f"[{i}/{len(items)}] {item.id}", flush=True)
         try:
-            r = check_one(item, endpoint)
+            r = check_one(item, endpoint, args.focal_px)
         except Exception as exc:
             print(f"    failed: {exc}")
             continue
@@ -122,7 +139,7 @@ def main():
         print(
             f"    f_px={r['f_px']:.1f}  w_px={r['w_px']}  "
             f"Z_implied={r['z_implied_m']:.3f} m  "
-            f"Z_depthpro={r['z_depthpro_m']:.3f} m  "
+            f"Z_MoGe={r['z_moge_m']:.3f} m  "
             f"err={r['rel_err']*100:.1f}%"
         )
 
@@ -146,16 +163,15 @@ def main():
 
     print()
     if n_ok >= len(results) - 1:
-        print("  [PASS] Depth Pro's absolute metric depth agrees with")
-        print("         the formula-free estimate on real photos.")
-        print("         The pipeline's volume error is NOT from Depth Pro.")
-        print("         Look at the formula and the plane fit.")
+        print("  [CONSISTENT] MoGe-2 depth agrees with this size-prior check")
+        print("              within the selected tolerance on this sample.")
+        print("              This does not establish overall depth accuracy.")
     elif n_bad >= len(results) - 1:
-        print("  [FAIL] Depth Pro's absolute metric depth disagrees with")
-        print("         the formula-free estimate on real photos.")
-        print("         Depth Pro is confirmed as a source of error.")
+        print("  [DIVERGENT] MoGe-2 depth disagrees with this size-prior check")
+        print("              on this sample. Inspect calibration, food-size")
+        print("              assumptions, segmentation and depth scale.")
     else:
-        print("  [MIXED] Depth Pro agrees on some items, disagrees on others.")
+        print("  [MIXED] MoGe-2 agrees on some items, disagrees on others.")
         print("          Inspect the per-item lines above.")
 
 

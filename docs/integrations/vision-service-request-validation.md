@@ -1,8 +1,13 @@
 # Vision Service inference request validation
 
-The Vision Service validates each `POST /detect` request before invoking model
-initialization or GPU inference. It accepts one image and the existing
-multipart form contract; it does not rewrite uploaded images.
+The Vision Service exposes API version `2.0.0`. This is a breaking
+contract revision: the unused `focal_px` request field and
+`focal_length_px` response field are removed. The Backend caller in this
+repository was verified not to depend on either field.
+
+The service validates each `POST /detect` request before invoking model
+initialization or GPU inference. It accepts one image and the multipart form
+contract documented below; it does not rewrite uploaded images.
 
 ## Supported image inputs
 
@@ -42,11 +47,10 @@ Supported multipart fields:
 - `labels`: comma-delimited, non-blank, unique food labels.
 - `include_arrays`: optional boolean.
 - `debug`: optional boolean.
-- `focal_px`: optional positive finite number.
 - `scale_map`: optional JSON object keyed by food label.
 
-Unknown fields and repeated scalar fields are rejected. Invalid form types,
-including a non-numeric focal override, return a 4xx response.
+Unknown fields and repeated scalar fields are rejected. The legacy `focal_px`
+field is no longer part of this API and is rejected as an unsupported field.
 
 Each `scale_map` entry accepts only `diameter` and `thickness`. Supplied
 measurements must be positive finite numbers. Missing or explicit null

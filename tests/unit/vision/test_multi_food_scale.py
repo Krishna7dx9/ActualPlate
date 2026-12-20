@@ -51,7 +51,6 @@ def mock_inference_result():
         foods=[food1, food2],
         image_width=500,
         image_height=500,
-        focal_length_px=800.0,
         depth_unit="meters",
         depth_map=np.tile(np.linspace(1.0, 2.0, 500, dtype=np.float32), (500, 1)), 
         masks=[mask1, mask2]
@@ -85,7 +84,6 @@ def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_
     mock_detect_and_measure.assert_called_once_with(
         image_bytes=image_bytes,
         labels=["burger", "fries"],
-        focal_px_override=None,
     )
     data = response.json()
     foods = data["foods"]
@@ -212,3 +210,29 @@ def test_api_rejects_failed_or_empty_depth_preview_encoding(
                 False,
                 "test-request",
             )
+
+def test_volume_is_unreliable_when_moge_depth_is_unknown_inside_food_mask(
+    mock_inference_result,
+):
+    from vision_service.modules.food_analysis.service import build_detection_response
+
+    # MoGe validity masking represents unknown geometry as NaN. The
+    # production volume calculation must not silently count it as zero height.
+    mock_inference_result.depth_map[0, 0] = np.nan
+
+    response = build_detection_response(
+        mock_inference_result,
+        {
+            "burger": {"thickness": 5.0, "diameter": 10.0},
+            "fries": {"thickness": 1.0, "diameter": 2.0},
+        },
+        False,
+        "test-request",
+    )
+
+    assert all(food["volume_status"] == "unreliable" for food in response["foods"])
+    assert all(food["volume_cm3"] is None for food in response["foods"])
+    assert all(
+        "invalid pixels" in food["volume_error"]
+        for food in response["foods"]
+    )

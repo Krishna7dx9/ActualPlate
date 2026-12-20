@@ -6,9 +6,11 @@ volume, and energy in labels.csv.
 
 labels.csv columns: image,label,weight,volume,energy
 
-No ground-truth depth. No ground-truth mask. Only variant A of the
-ablation produces a number against this dataset -- the full real
-pipeline, which is the production-distribution MAPE measurement.
+No ground-truth depth, ground-truth mask, or independently calibrated
+camera focal is available. The experimental ray-based volume variants
+must not substitute a guessed focal value for these images. The dataset
+remains useful for diagnostics that do not require camera calibration,
+or when a focal value is supplied independently at runtime.
 
 The food name is exposed via Item.food_label so the remote
 predictor sends the food name to Grounding DINO, not the filename.
@@ -90,7 +92,8 @@ class SimpleFood45Adapter(Adapter):
                 items.append(Item(
                     id=f"{label}/{image_path.stem}",
                     rgb_path=image_path,
-                    focal_length_px=2000.0,
+                    # No independently calibrated focal length is available.
+                    focal_length_px=None,
                     gt_volume_cm3=volume,
                     gt_weight_g=weight,
                     gt_depth_map=None,

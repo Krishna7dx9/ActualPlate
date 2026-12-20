@@ -59,3 +59,37 @@ jobs:
       run: |
         # This must skip without contacting the external provider.
         pytest integration_tests/test_fatsecret_live.py -m integration -v
+
+  vision-service-dependency-contract:
+    runs-on: ubuntu-latest
+    env:
+      VISION_API_TOKEN: "dependency-smoke-test-token"
+      SAM2_BUILD_CUDA: "0"
+      SAM2_BUILD_ALLOW_ERRORS: "0"
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@v7
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.11"
+        cache: 'pip'
+
+    - name: Install CPU-only PyTorch
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+    - name: Install Vision Service runtime dependencies
+      run: python -m pip install -r vision_service/requirements.txt
+
+    - name: Build and install pinned MoGe V2 runtime package
+      run: python scripts/install_moge_v2_runtime.py
+
+    - name: Verify resolved dependency graph
+      run: python -m pip check
+
+    - name: Verify Vision Service model imports
+      run: python -m vision_service.dependency_smoke_test

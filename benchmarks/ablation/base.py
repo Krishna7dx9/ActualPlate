@@ -26,9 +26,10 @@ Datasets currently planned:
   a 3D scan. All three inputs have ground truth.
 
 - SimpleFood45: real phone photos with ground-truth weight and
-  volume, but no ground-truth depth and no ground-truth mask.
-  Only the full pipeline (variant A) can run. Used to measure
-  real-world MAPE, not to isolate inputs.
+  volume, but no ground-truth depth, ground-truth mask, or
+  independently calibrated camera focal. The legacy ray-based
+  volume variants are therefore not runnable without an explicit
+  calibration; do not substitute a guessed focal value.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ class Item:
     Attributes:
         id: unique identifier, e.g. "Bagel/bagel_1"
         rgb_path: absolute path to the RGB image
-        focal_length_px: camera focal length in pixels
+        focal_length_px: independently supplied camera calibration, if available
         gt_volume_cm3: ground-truth volume from the dataset
         gt_weight_g: ground-truth weight, if available
         gt_depth_map: (H, W) float32 depth in meters, if available
@@ -62,7 +63,7 @@ class Item:
 
     id: str
     rgb_path: Path
-    focal_length_px: float
+    focal_length_px: float | None
     gt_volume_cm3: float
     gt_weight_g: float | None = None
     gt_depth_map: np.ndarray | None = None

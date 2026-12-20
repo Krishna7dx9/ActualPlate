@@ -1,33 +1,12 @@
-"""
-The nine volume-estimation variants (A through I).
+"""The nine volume-estimation variants (A through I).
 
-Each variant is a function that takes one Item (from a dataset
-adapter) plus any already-computed predictions and returns the
-volume in cm^3 for that variant.
+These variants exercise the legacy ray-based experimental volume estimator.
+They do not implement or replace the active production diameter/thickness
+volume calculation.
 
-The variants differ only in which inputs they feed to
-estimate_volume_cm3:
-
-    A  Depth Pro depth     + SAM2 mask           (current pipeline)
-    B  GT depth            + SAM2 mask
-    C  Depth Pro depth     + GT mask
-    D  GT depth            + GT mask             (residual test)
-    E  GT depth            + GT mask, dilation=0
-    F  GT depth scaled 0.9 + GT mask
-    G  GT depth scaled 1.1 + GT mask
-    H  GT depth            + GT mask eroded 10 px
-    I  GT depth            + GT mask eroded 20 px
-
-Variants A, B, C, D require running Depth Pro and/or SAM2. Those
-are GPU-bound and depend on the environment (Colab). They must
-be provided to this module as pre-computed predictions, not
-computed here.
-
-Variants E through I are pure post-processing of the ground
-truth. They need no models and no GPU.
-
-The module itself has no model dependencies. It only calls
-estimate_volume_cm3 from the repo's existing volume.py.
+Predictions contains only model depth and segmentation outputs. Independent
+camera calibration stays on Item and is transformed to the exact pixel grid
+used by each experimental depth map.
 """
 
 from __future__ import annotations
@@ -35,42 +14,100 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+import cv2
 import numpy as np
+from PIL import Image
 
 from vision_service.inference.volume import estimate_volume_cm3
 
 from benchmarks.ablation.base import Item
-from benchmarks.ablation.perturbations import (
-    erode_mask,
-    scale_depth,
-)
-
-
-# ---------------------------------------------------------------------
-# Predictions container
-# ---------------------------------------------------------------------
+from benchmarks.ablation.perturbations import erode_mask, scale_depth
 
 
 @dataclass
 class Predictions:
+    """Predicted depth and segmentation mask, without camera calibration."""
+
+    depth_map: np.ndarray
+    mask: np.ndarray
+
+
+def _validate_depth_grid(depth_map: np.ndarray) -> tuple[int, int]:
+    if not isinstance(depth_map, np.ndarray) or depth_map.ndim != 2:
+        raise ValueError("Experimental depth map must be a two-dimensional array.")
+    height, width = depth_map.shape
+    if height <= 0 or width <= 0:
+        raise ValueError("Experimental depth map dimensions must be positive.")
+    return height, width
+
+
+def _mask_on_depth_grid(mask: np.ndarray, depth_shape: tuple[int, int]) -> np.ndarray:
+    """Align a categorical mask to a depth grid using nearest-neighbour only."""
+    if not isinstance(mask, np.ndarray) or mask.ndim != 2 or mask.dtype != np.bool_:
+        raise ValueError("Experimental mask must be a two-dimensional boolean array.")
+    if not np.any(mask):
+        raise ValueError("Experimental mask is empty.")
+
+    if mask.shape == depth_shape:
+        return mask
+
+    target_height, target_width = depth_shape
+    resized = cv2.resize(
+        mask.astype(np.uint8),
+        (target_width, target_height),
+        interpolation=cv2.INTER_NEAREST,
+    ).astype(bool)
+    if not np.any(resized):
+        raise ValueError("Mask became empty after alignment to the depth grid.")
+    return resized
+
+
+def _focal_length_on_depth_grid(item: Item, depth_map: np.ndarray) -> float:
+    """Scale dataset calibration from the original RGB grid to a depth grid.
+
+    The production Vision Service returns diagnostic arrays downsampled to a
+    maximum side of 512 pixels. MetaFood3D's camera calibration is derived on
+    the original RGB image. This helper keeps those coordinate systems aligned
+    without ever consuming model-inferred focal values.
     """
-    Predictions produced by the ML pipeline for one image.
+    source_focal = item.focal_length_px
+    if (
+        source_focal is None
+        or not np.isfinite(float(source_focal))
+        or float(source_focal) <= 0
+    ):
+        raise ValueError(
+            "This experimental volume variant requires an independently calibrated focal length."
+        )
 
-    These come from running Depth Pro and SAM2 on the actual
-    image. They are what the "A" variant uses.
+    target_height, target_width = _validate_depth_grid(depth_map)
 
-    The harness runs the pipeline once per item and passes the
-    result here. All nine variants then reuse these predictions
-    as the "predicted" side of the ablation.
-    """
-    depth_map: np.ndarray       # (H, W) float32, meters
-    mask: np.ndarray            # (H, W) bool
-    focal_length_px: float
+    try:
+        with Image.open(item.rgb_path) as source_image:
+            source_width, source_height = source_image.size
+    except Exception as exc:
+        raise ValueError("Unable to read source image dimensions for focal calibration.") from exc
 
+    if source_width <= 0 or source_height <= 0:
+        raise ValueError("Source image dimensions must be positive.")
 
-# ---------------------------------------------------------------------
-# Variant functions
-# ---------------------------------------------------------------------
+    scale_x = target_width / float(source_width)
+    scale_y = target_height / float(source_height)
+
+    # The remote serializer preserves aspect ratio and rounds each target
+    # dimension to the nearest pixel. Permit at most a one-pixel rounding
+    # difference, but reject a true non-uniform resize.
+    expected_target_height = source_height * scale_x
+    if abs(expected_target_height - target_height) > 1.0:
+        raise ValueError(
+            "Depth grid aspect ratio does not match the source image; "
+            "camera calibration cannot be transformed safely."
+        )
+
+    focal_for_grid = float(source_focal) * scale_x
+    if not np.isfinite(focal_for_grid) or focal_for_grid <= 0:
+        raise ValueError("Scaled dataset focal calibration is invalid.")
+    return focal_for_grid
 
 
 def _run(
@@ -78,148 +115,112 @@ def _run(
     mask: np.ndarray,
     focal_length_px: float,
 ) -> float:
-    """
-    Call estimate_volume_cm3 and return only the volume.
+    """Run the legacy experimental volume estimator on aligned inputs."""
+    depth_shape = _validate_depth_grid(depth_map)
+    aligned_mask = _mask_on_depth_grid(mask, depth_shape)
 
-    Any ValueError from the volume engine (e.g. "support surface
-    is not planar") is propagated to the caller. The harness
-    records it as a failed variant.
-    """
+    if (
+        not np.isfinite(float(focal_length_px))
+        or float(focal_length_px) <= 0
+    ):
+        raise ValueError("Experimental focal calibration must be positive and finite.")
+
     result = estimate_volume_cm3(
         depth_map=depth_map,
-        mask=mask,
-        focal_length_px=focal_length_px,
+        mask=aligned_mask,
+        focal_length_px=float(focal_length_px),
     )
     return float(result["volume_cm3"])
 
 
-# Each variant function takes (item, predictions) and returns
-# the volume. Variants that need a field the adapter did not
-# provide raise ValueError; the harness records these as
-# "not runnable" and leaves the column empty.
-
-
 def variant_A(item: Item, pred: Predictions) -> float:
-    """A: current pipeline. Depth Pro + SAM2."""
-    return _run(pred.depth_map, pred.mask, pred.focal_length_px)
+    """A: predicted depth and predicted mask on the prediction grid."""
+    focal = _focal_length_on_depth_grid(item, pred.depth_map)
+    return _run(pred.depth_map, pred.mask, focal)
 
 
 def variant_B(item: Item, pred: Predictions) -> float:
-    """B: GT depth + SAM2 mask."""
+    """B: GT depth + predicted mask, aligned to the GT depth grid."""
     if item.gt_depth_map is None:
-        raise ValueError("B requires gt_depth_map")
-    return _run(item.gt_depth_map, pred.mask, pred.focal_length_px)
+        raise ValueError("B requires gt_depth_map.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
+    mask = _mask_on_depth_grid(pred.mask, item.gt_depth_map.shape)
+    return _run(item.gt_depth_map, mask, focal)
 
 
 def variant_C(item: Item, pred: Predictions) -> float:
-    """C: Depth Pro depth + GT mask."""
+    """C: predicted depth + GT mask, aligned to the prediction grid."""
     if item.gt_mask is None:
-        raise ValueError("C requires gt_mask")
-    return _run(pred.depth_map, item.gt_mask, pred.focal_length_px)
+        raise ValueError("C requires gt_mask.")
+    focal = _focal_length_on_depth_grid(item, pred.depth_map)
+    mask = _mask_on_depth_grid(item.gt_mask, pred.depth_map.shape)
+    return _run(pred.depth_map, mask, focal)
 
 
 def variant_D(item: Item, pred: Predictions) -> float:
-    """D: GT depth + GT mask. Residual test for formula chain."""
+    """D: GT depth + GT mask."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("D requires gt_depth_map and gt_mask")
-    return _run(item.gt_depth_map, item.gt_mask, pred.focal_length_px)
+        raise ValueError("D requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
+    return _run(item.gt_depth_map, item.gt_mask, focal)
 
 
 def variant_E(item: Item, pred: Predictions) -> float:
-    """
-    E: same as D but with no dilation of the mask before fitting
-    the supporting plane.
-
-    In estimate_volume_cm3 the mask is dilated by 8 pixels before
-    the background is sampled. That dilation constant is a
-    hardcoded choice. This variant tests its effect by running
-    the volume engine with a modified depth map where the pixels
-    inside a fake 8-pixel dilation of the mask have been set to
-    NaN. That effectively removes the dilation from the sample.
-    """
+    """E: GT depth + GT mask with the legacy eight-pixel dilation ring removed."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("E requires gt_depth_map and gt_mask")
-
+        raise ValueError("E requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
     depth, mask = _strip_dilation_effect(item.gt_depth_map, item.gt_mask)
-    return _run(depth, mask, item.focal_length_px)
+    return _run(depth, mask, focal)
 
 
 def variant_F(item: Item, pred: Predictions) -> float:
-    """F: GT depth scaled by 0.9."""
+    """F: GT depth scaled by 0.9 + GT mask."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("F requires gt_depth_map and gt_mask")
+        raise ValueError("F requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
     depth = scale_depth(item.gt_depth_map, 0.9)
-    return _run(depth, item.gt_mask, item.focal_length_px)
+    return _run(depth, item.gt_mask, focal)
 
 
 def variant_G(item: Item, pred: Predictions) -> float:
-    """G: GT depth scaled by 1.1."""
+    """G: GT depth scaled by 1.1 + GT mask."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("G requires gt_depth_map and gt_mask")
+        raise ValueError("G requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
     depth = scale_depth(item.gt_depth_map, 1.1)
-    return _run(depth, item.gt_mask, item.focal_length_px)
+    return _run(depth, item.gt_mask, focal)
 
 
 def variant_H(item: Item, pred: Predictions) -> float:
-    """H: GT mask eroded by 10 pixels."""
+    """H: GT depth + GT mask eroded by ten pixels."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("H requires gt_depth_map and gt_mask")
+        raise ValueError("H requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
     mask = erode_mask(item.gt_mask, iterations=10)
-    return _run(item.gt_depth_map, mask, item.focal_length_px)
+    return _run(item.gt_depth_map, mask, focal)
 
 
 def variant_I(item: Item, pred: Predictions) -> float:
-    """I: GT mask eroded by 20 pixels."""
+    """I: GT depth + GT mask eroded by twenty pixels."""
     if item.gt_depth_map is None or item.gt_mask is None:
-        raise ValueError("I requires gt_depth_map and gt_mask")
+        raise ValueError("I requires gt_depth_map and gt_mask.")
+    focal = _focal_length_on_depth_grid(item, item.gt_depth_map)
     mask = erode_mask(item.gt_mask, iterations=20)
-    return _run(item.gt_depth_map, mask, item.focal_length_px)
-
-
-# ---------------------------------------------------------------------
-# Helper used by variant E
-# ---------------------------------------------------------------------
+    return _run(item.gt_depth_map, mask, focal)
 
 
 def _strip_dilation_effect(
     depth_map: np.ndarray,
     mask: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Return a copy of (depth_map, mask) with the effect of the
-    8-pixel dilation removed.
-
-    The current volume.py does:
-
-        expanded_mask = binary_dilation(mask, iterations=8)
-        valid_background = ... & ~expanded_mask
-
-    This means the sample used to fit the plane excludes an
-    8-pixel-wide ring around the food. If that ring is not the
-    plate but some other surface, the plane fit is wrong.
-
-    To simulate dilation=0 we cannot edit volume.py (it is on
-    main and shared). Instead we mask out the depth values in
-    that ring so they are treated as invalid. The result is
-    identical to dilation=0 in the sample.
-
-    Returns (depth_with_nan_in_ring, same_mask).
-    """
+    """Remove pixels in the eight-pixel dilation ring from plane sampling."""
     from scipy.ndimage import binary_dilation
 
     ring = binary_dilation(mask, iterations=8)
     depth_out = depth_map.astype(np.float32).copy()
-    # Where the ring excludes pixels from being background, set
-    # the depth to NaN so they are dropped regardless of
-    # volume.py's own dilation.
-    ring_only = ring & ~mask
-    depth_out[ring_only] = np.nan
+    depth_out[ring & ~mask] = np.nan
     return depth_out, mask
-
-
-# ---------------------------------------------------------------------
-# Registry of all variants
-# ---------------------------------------------------------------------
 
 
 VariantFn = Callable[[Item, Predictions], float]

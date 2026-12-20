@@ -294,31 +294,52 @@ class FakeDepthModel:
     def __init__(self, prediction=None, error=None):
         self.prediction = prediction
         self.error = error
+        self.infer_kwargs = None
 
-    def infer(self, _image_tensor):
+    def infer(self, _image_tensor, **kwargs):
+        self.infer_kwargs = kwargs
         if self.error:
             raise self.error
         return self.prediction
 
 
-def test_depth_stage_validates_and_resizes_depth_map_to_source_image():
+def test_depth_stage_returns_source_sized_metric_depth_and_ignores_intrinsics():
+    model = FakeDepthModel(
+        {
+            "depth": torch.ones((1, 16, 16)),
+            "mask": torch.ones((1, 16, 16), dtype=torch.bool),
+            # The production pipeline deliberately does not interpret intrinsics.
+            "intrinsics": torch.full((1, 3, 3), float("nan")),
+        }
+    )
     result = estimate_depth(
         image=np.zeros((16, 16, 3), dtype=np.uint8),
-        model=FakeDepthModel(
-            {
-                "depth": torch.ones((1, 8, 8)),
-                "intrinsics": torch.tensor(
-                    [[[800.0, 0.0, 0.0], [0.0, 800.0, 0.0], [0.0, 0.0, 1.0]]]
-                ),
-            }
-        ),
+        model=model,
         device=torch.device("cpu"),
     )
 
     assert result.depth_map.shape == (16, 16)
     assert result.depth_map.dtype == np.float32
     assert np.isfinite(result.depth_map).all()
-    assert result.focal_length_px == 800.0
+    assert np.all(result.depth_map == 1.0)
+    assert model.infer_kwargs == {"apply_mask": False}
+
+
+def test_depth_stage_preserves_invalid_moge_pixels_as_nan_without_fabricating_depth():
+    depth = torch.ones((1, 16, 16))
+    mask = torch.ones((1, 16, 16), dtype=torch.bool)
+    mask[:, :4, :] = False
+    depth[:, :4, :] = float("inf")
+
+    result = estimate_depth(
+        image=np.zeros((16, 16, 3), dtype=np.uint8),
+        model=FakeDepthModel({"depth": depth, "mask": mask}),
+        device=torch.device("cpu"),
+    )
+
+    assert np.isnan(result.depth_map[:4, :]).all()
+    assert np.isfinite(result.depth_map[4:, :]).all()
+    assert np.all(result.depth_map[4:, :] == 1.0)
 
 
 @pytest.mark.parametrize(
@@ -328,25 +349,55 @@ def test_depth_stage_validates_and_resizes_depth_map_to_source_image():
         torch.full((1, 16, 16), float("inf")),
         torch.full((1, 16, 16), -1.0),
         torch.ones((16, 16, 1)),
+        torch.ones((1, 8, 8)),
     ],
 )
-def test_depth_stage_rejects_invalid_intermediate_depth_maps(depth):
+def test_depth_stage_rejects_invalid_or_mismatched_depth_outputs(depth):
+    mask = torch.ones((1, 16, 16), dtype=torch.bool)
+    if depth.shape != (1, 16, 16):
+        mask = torch.ones_like(depth, dtype=torch.bool)
     with pytest.raises(InferenceStageError, match="depth_estimation"):
         estimate_depth(
             image=np.zeros((16, 16, 3), dtype=np.uint8),
-            model=FakeDepthModel({"depth": depth}),
+            model=FakeDepthModel({"depth": depth, "mask": mask}),
             device=torch.device("cpu"),
         )
 
 
-def test_depth_stage_uses_explicit_focal_override_when_intrinsics_are_absent():
-    result = estimate_depth(
-        image=np.zeros((16, 16, 3), dtype=np.uint8),
-        model=FakeDepthModel({"depth": torch.ones((1, 16, 16))}),
-        device=torch.device("cpu"),
-        focal_px_override=700.0,
-    )
-    assert result.focal_length_px == 700.0
+def test_depth_stage_rejects_missing_or_empty_validity_mask():
+    with pytest.raises(InferenceStageError, match="validity mask"):
+        estimate_depth(
+            image=np.zeros((16, 16, 3), dtype=np.uint8),
+            model=FakeDepthModel({"depth": torch.ones((1, 16, 16))}),
+            device=torch.device("cpu"),
+        )
+
+    with pytest.raises(InferenceStageError, match="no valid depth pixels"):
+        estimate_depth(
+            image=np.zeros((16, 16, 3), dtype=np.uint8),
+            model=FakeDepthModel(
+                {
+                    "depth": torch.ones((1, 16, 16)),
+                    "mask": torch.zeros((1, 16, 16), dtype=torch.bool),
+                }
+            ),
+            device=torch.device("cpu"),
+        )
+
+
+def test_depth_stage_rejects_non_positive_or_non_finite_depth_at_valid_pixels():
+    for invalid_depth in (float("nan"), float("inf"), 0.0, -1.0):
+        with pytest.raises(InferenceStageError, match="invalid metric depth"):
+            estimate_depth(
+                image=np.zeros((16, 16, 3), dtype=np.uint8),
+                model=FakeDepthModel(
+                    {
+                        "depth": torch.full((1, 16, 16), invalid_depth),
+                        "mask": torch.ones((1, 16, 16), dtype=torch.bool),
+                    }
+                ),
+                device=torch.device("cpu"),
+            )
 
 
 def test_depth_stage_maps_model_exceptions_to_stage_errors():
@@ -392,7 +443,6 @@ def test_pipeline_executes_model_stages_in_order_and_returns_the_same_resized_ma
         events.append("depth")
         return DepthEstimate(
             depth_map=np.ones((16, 16), dtype=np.float32),
-            focal_length_px=800.0,
         )
 
     monkeypatch.setattr(pipeline, "run_detection", detect)
@@ -405,6 +455,71 @@ def test_pipeline_executes_model_stages_in_order_and_returns_the_same_resized_ma
     assert result.foods[0].label == "food-0"
     assert result.masks[0] is mask
     assert result.foods[0].mask_pixels == int(mask.sum())
+
+
+def test_pipeline_preserves_food_when_its_mask_has_no_valid_depth(monkeypatch):
+    image_bytes = make_image_bytes()
+    mask = np.zeros((16, 16), dtype=bool)
+    mask[2:10, 3:11] = True
+    depth_map = np.ones((16, 16), dtype=np.float32)
+    depth_map[mask] = np.nan
+
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=object(),
+            grounding_dino=object(),
+            sam2_predictor=object(),
+            moge_model=object(),
+            device=torch.device("cpu"),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_detection",
+        lambda **_kwargs: make_detection_batch(),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_segmentation",
+        lambda **_kwargs: SegmentationBatch(
+            image_shape=(16, 16),
+            segmentations=(Segmentation(detection_id=0, mask=mask),),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "estimate_depth",
+        lambda **_kwargs: DepthEstimate(depth_map=depth_map),
+    )
+
+    result = pipeline.detect_and_measure(image_bytes, ["rice"])
+
+    assert len(result.foods) == 1
+    assert result.foods[0].label == "food-0"
+    assert result.foods[0].depth_m == {
+        "min": None,
+        "median": None,
+        "max": None,
+    }
+    assert result.masks[0] is mask
+    assert np.isnan(result.depth_map[mask]).all()
+    assert np.isfinite(result.depth_map[~mask]).all()
+
+    response = service.build_detection_response(
+        result,
+        {"food-0": {"thickness": 2.0, "diameter": 3.0}},
+        include_arrays=False,
+        request_id="invalid-food-depth",
+    )
+    assert response["foods"][0]["depth_m"] == {
+        "min": None,
+        "median": None,
+        "max": None,
+    }
+    assert response["foods"][0]["volume_cm3"] is None
+    assert response["foods"][0]["volume_status"] == "unreliable"
 
 
 def test_pipeline_skips_segmentation_and_depth_for_valid_no_detection(monkeypatch):
@@ -436,7 +551,6 @@ def test_pipeline_skips_segmentation_and_depth_for_valid_no_detection(monkeypatc
     assert result.foods == []
     assert result.masks == []
     assert result.depth_map is None
-    assert result.focal_length_px is None
 
 
 @pytest.mark.parametrize(
@@ -496,7 +610,6 @@ def test_pipeline_rejects_detection_mask_mismatches(monkeypatch, segmentation_re
         "estimate_depth",
         lambda **_kwargs: DepthEstimate(
             depth_map=np.ones((16, 16), dtype=np.float32),
-            focal_length_px=800.0,
         ),
     )
 
@@ -517,7 +630,6 @@ def test_no_food_response_keeps_depth_fields_explicitly_null():
         foods=[],
         image_width=16,
         image_height=16,
-        focal_length_px=None,
         depth_unit="meters",
         depth_map=None,
         masks=[],
@@ -533,7 +645,7 @@ def test_no_food_response_keeps_depth_fields_explicitly_null():
     assert response["foods"] == []
     assert response["depth_b64"] is None
     assert response["depth_map_b64"] is None
-    assert response["focal_length_px"] is None
+    assert "focal_length_px" not in response
 
 
 def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
@@ -556,7 +668,6 @@ def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
             foods=[],
             image_width=16,
             image_height=16,
-            focal_length_px=None,
             depth_unit="meters",
             depth_map=None,
             masks=[],
@@ -570,7 +681,6 @@ def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
                 service.analyze_food_image(
                     image_bytes=b"unused-in-test",
                     labels=["rice"],
-                    focal_px_override=None,
                     scale_map={},
                     include_arrays=False,
                     request_id=str(index),
@@ -739,7 +849,6 @@ def test_pipeline_rejects_invalid_depth_before_result_assembly(monkeypatch):
         "estimate_depth",
         lambda **_kwargs: DepthEstimate(
             depth_map=np.zeros((16, 16), dtype=np.float32),
-            focal_length_px=800.0,
         ),
     )
 

@@ -10,7 +10,7 @@ class FoodDetection:
     label: str
     score: float
     mask_pixels: int
-    depth_m: dict
+    depth_m: dict[str, float | None]
     bbox: list[float] | None = None
     mask_b64: str | None = None
 
@@ -27,7 +27,6 @@ class InferenceResult:
     foods: list[FoodDetection]
     image_width: int
     image_height: int
-    focal_length_px: float | None
     depth_unit: str
     depth_map: np.ndarray | None = field(repr=False)
     masks: list[np.ndarray] = field(repr=False)
@@ -47,7 +46,6 @@ class InferenceResult:
             ],
             "image_width": self.image_width,
             "image_height": self.image_height,
-            "focal_length_px": self.focal_length_px,
             "depth_unit": self.depth_unit,
         }
 

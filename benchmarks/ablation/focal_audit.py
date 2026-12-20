@@ -1,15 +1,12 @@
-"""
-Focal audit on the SimpleFood45 bagel JPGs.
+"""Standalone EXIF metadata inspection for the SimpleFood45 bagel images.
 
-Question: is the pipeline's reported focal_length_px the same
-as the focal encoded in the EXIF metadata?
+This utility reports available focal-length metadata. A 35 mm-equivalent
+value can be converted to an approximate pixel focal using the image
+diagonal; raw focal length in millimetres cannot be converted to pixels
+without the camera sensor dimensions and image crop information.
 
-If they match, Interpretation A holds: Depth Pro's depth is
-wrong.
-If they differ by a scale factor, Interpretation B holds: the
-pipeline is using a wrong focal, and Depth Pro may be correct.
-
-Reads EXIF directly with PIL. No tunnel, no Colab, no API.
+It does not inspect or validate MoGe predictions and does not provide a
+production calibration value.
 """
 
 from __future__ import annotations
@@ -38,7 +35,7 @@ def read_exif(path: Path) -> dict:
 
 def focal_px_from_exif(exif: dict):
     """
-    Return (f_px_35mm_equiv, f_px_actual_mm_derived) or (None, None).
+    Return (estimated_35mm_equivalent_focal_px, raw_focal_length_mm).
     """
     f35 = exif.get("FocalLengthIn35mmFilm")
     f_mm = exif.get("FocalLength")
@@ -56,10 +53,9 @@ def focal_px_from_exif(exif: dict):
 
     f_px_mm = None
     if f_mm:
-        # Need sensor width to convert. Assume a typical 1/1.7" sensor
-        # width is unknown, so this branch is approximate. We report
-        # it but do not trust it for absolute scale.
-        f_px_mm = float(f_mm)  # raw value, in mm
+        # Raw millimetres only. Sensor dimensions and crop information
+        # are required before this can be converted to pixel focal length.
+        f_px_mm = float(f_mm)
 
     return f_px_35, f_px_mm
 
@@ -67,51 +63,48 @@ def focal_px_from_exif(exif: dict):
 def main():
     jpgs = sorted(JPG_DIR.glob("*.jpg"))[:N]
     print("=" * 72)
-    print("FOCAL AUDIT — SimpleFood45 bagels")
+    print("EXIF FOCAL METADATA AUDIT")
     print("=" * 72)
     print(f"  folder: {JPG_DIR}")
     print(f"  images: {len(jpgs)}")
     print()
+    print("The 35 mm-equivalent pixel focal is an estimate, not a calibrated")
+    print("production parameter. Raw focal length in mm cannot be converted")
+    print("to pixel focal without sensor and crop information.")
+    print()
 
-    for i, p in enumerate(jpgs, 1):
+    for index, image_path in enumerate(jpgs, 1):
         try:
-            e = read_exif(p)
+            exif = read_exif(image_path)
         except Exception as exc:
-            print(f"[{i}/{N}] {p.name}: EXIF read failed: {exc}")
+            print(f"[{index}/{len(jpgs)}] {image_path.name}: EXIF read failed: {exc}")
             continue
 
-        f35 = e.get("FocalLengthIn35mmFilm")
-        f_mm = e.get("FocalLength")
-        w = e.get("ImageWidth")
-        h = e.get("ImageLength")
-        make = e.get("Make")
-        model = e.get("Model")
-        orient = e.get("Orientation")
-
-        f_px_35, f_mm_raw = focal_px_from_exif(e)
-
-        print(f"[{i}/{N}] {p.name}")
-        print(f"    make / model:      {make}  {model}")
-        print(f"    image size (WxH):  {w} x {h}")
-        print(f"    Orientation tag:   {orient}")
-        print(f"    FocalLength:       {f_mm}")
-        print(f"    FocalLengthIn35:   {f35}")
-        if f_px_35:
-            print(f"    f_px (35mm-equiv): {f_px_35:.1f} px")
+        focal_35mm_px, raw_focal_mm = focal_px_from_exif(exif)
+        print(f"[{index}/{len(jpgs)}] {image_path.name}")
+        print(f"    make / model:      {exif.get('Make')}  {exif.get('Model')}")
+        print(
+            "    image size (WxH):  "
+            f"{exif.get('ImageWidth')} x {exif.get('ImageLength')}"
+        )
+        print(f"    orientation:       {exif.get('Orientation')}")
+        print(f"    focal length:      {exif.get('FocalLength')} mm")
+        print(f"    35mm equivalent:   {exif.get('FocalLengthIn35mmFilm')}")
+        if focal_35mm_px is not None:
+            print(f"    estimated f_px:    {focal_35mm_px:.1f} px (35mm equivalent)")
         else:
-            print(f"    f_px (35mm-equiv): cannot compute (no 35mm tag)")
+            print("    estimated f_px:    unavailable (no 35mm-equivalent EXIF tag)")
+        if raw_focal_mm is not None:
+            print(f"    raw focal value:   {raw_focal_mm} mm (not converted to pixels)")
         print()
 
     print("=" * 72)
-    print("COMPARE WITH PIPELINE'S REPORTED f_px = 2440.2")
+    print("This diagnostic only reports EXIF metadata. It does not infer or")
+    print("validate MoGe's focal length and does not establish camera calibration.")
+    print("Check sensor crop, orientation and image resizing before using any")
+    print("35mm-equivalent pixel estimate in an experimental geometry benchmark.")
     print("=" * 72)
-    print()
-    print("Interpretation rules:")
-    print("  - if EXIF f_px ~= 2440 -> focal is correct, Depth Pro's")
-    print("    depth is 2.6x too large (Interpretation A)")
-    print("  - if EXIF f_px ~= 6300 -> pipeline is using a 2.6x too")
-    print("    small focal (Interpretation B)")
-    print("  - if EXIF f_px is something else, we have a third case")
+
 
 
 if __name__ == "__main__":

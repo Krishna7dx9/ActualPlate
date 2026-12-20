@@ -15,7 +15,6 @@ from vision_service.modules.food_analysis.validation import (
     VisionInputValidationError,
     parse_food_labels,
     parse_scale_map,
-    validate_focal_px,
     validate_request_fields,
     validate_uploaded_image,
     validate_upload_size,
@@ -252,20 +251,6 @@ def test_food_labels_reject_blank_invalid_or_duplicate_values(raw_labels):
 
 
 @pytest.mark.parametrize(
-    "value",
-    [0, -1, float("nan"), float("inf"), float("-inf"), True, "invalid"],
-)
-def test_focal_px_rejects_non_positive_non_finite_or_non_numeric_values(value):
-    with pytest.raises(VisionInputValidationError):
-        validate_focal_px(value)
-
-
-def test_focal_px_allows_omission_and_normalizes_valid_number():
-    assert validate_focal_px(None) is None
-    assert validate_focal_px(35) == 35.0
-
-
-@pytest.mark.parametrize(
     "scale_map",
     [
         [],
@@ -369,8 +354,7 @@ def test_detect_rejects_unsupported_multipart_fields_before_inference():
     analyze.assert_not_awaited()
 
 
-@pytest.mark.parametrize("focal_px", ["0", "-1", "nan", "inf"])
-def test_detect_rejects_invalid_focal_override_before_inference(focal_px):
+def test_detect_rejects_removed_focal_override_as_unsupported_field():
     with patch(
         "vision_service.modules.food_analysis.router.service.analyze_food_image",
         new_callable=AsyncMock,
@@ -378,11 +362,12 @@ def test_detect_rejects_invalid_focal_override_before_inference(focal_px):
         response = client.post(
             "/detect",
             files={"file": ("meal.jpg", make_image("JPEG"), "image/jpeg")},
-            data={"labels": "rice", "focal_px": focal_px},
+            data={"labels": "rice", "focal_px": "900"},
             headers={"x-api-token": "test-token"},
         )
 
     assert response.status_code == 400
+    assert response.json() == {"detail": "Request contains unsupported fields."}
     analyze.assert_not_awaited()
 
 
@@ -405,12 +390,3 @@ def test_detect_rejects_malformed_scale_measurements_before_inference():
     analyze.assert_not_awaited()
 
 
-def test_detect_returns_4xx_for_unparseable_focal_input():
-    response = client.post(
-        "/detect",
-        files={"file": ("meal.jpg", make_image("JPEG"), "image/jpeg")},
-        data={"labels": "rice", "focal_px": "not-a-number"},
-        headers={"x-api-token": "test-token"},
-    )
-
-    assert response.status_code == 422

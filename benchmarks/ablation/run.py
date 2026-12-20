@@ -3,9 +3,9 @@ Main loop for the volume ablation harness.
 
 For each item from the dataset adapter:
 
-    1. Run the ML pipeline once per item (Depth Pro + SAM2) to
+    1. Run the ML pipeline once per item (GroundingDINO + SAM2 + MoGe-2) to
        get Predictions. This requires a GPU and only runs on the
-       host that has it (Colab).
+       host that has it (remote Vision Service).
 
     2. Run all nine variants A..I using either Predictions or
        the ground truth stored in the Item.
@@ -13,11 +13,10 @@ For each item from the dataset adapter:
     3. Record the volume each variant produced, and compute the
        ratios against the ground-truth volume.
 
-The loop has no dependency on Colab. The Predictions are
-supplied by a caller (a Colab cell or a test harness). When
-Predictions cannot be computed, variants A, B, C still work
-because B and C only need the GT side; only A needs live
-Depth Pro + SAM2 output.
+The loop has no dependency on a remote Vision Service. Predictions
+are supplied by a caller (for example, the remote Vision Service adapter or
+a test harness). When predictions cannot be computed, variants A, B and C
+are skipped; only the ground-truth-only variants D..I can run.
 
 Two ways to use this module:
 
@@ -123,7 +122,6 @@ def run_ablation(
                     dummy = Predictions(
                         depth_map=None,        # type: ignore[arg-type]
                         mask=None,             # type: ignore[arg-type]
-                        focal_length_px=item.focal_length_px,
                     )
                     volumes[code] = float(fn(item, dummy))
 

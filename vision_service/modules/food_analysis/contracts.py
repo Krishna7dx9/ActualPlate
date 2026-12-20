@@ -30,14 +30,12 @@ def validate_inference_result(result: InferenceResult) -> None:
 
     if result.image_width <= 0 or result.image_height <= 0:
         raise ValueError("Inference image dimensions must be positive.")
+    if result.depth_unit != "meters":
+        raise ValueError("Inference depth unit must be meters.")
 
     if result.depth_map is None:
         if result.foods or result.masks:
             raise ValueError("Depth may be omitted only for an empty detection result.")
-        if result.focal_length_px is not None and not is_positive_finite_number(
-            result.focal_length_px
-        ):
-            raise ValueError("Inference focal length must be positive and finite.")
         return
 
     if (
@@ -48,11 +46,16 @@ def validate_inference_result(result: InferenceResult) -> None:
     ):
         raise ValueError("Inference depth map has an invalid shape or type.")
 
-    if not np.isfinite(result.depth_map).all() or np.any(result.depth_map <= 0):
-        raise ValueError("Inference depth map must contain only positive finite values.")
-
-    if not is_positive_finite_number(result.focal_length_px):
-        raise ValueError("Inference focal length must be positive and finite.")
+    # MoGe-2 uses a validity mask for pixels with valid geometry. Unknown
+    # pixels are represented as NaN; infinities and non-positive finite
+    # depths are never valid production measurements.
+    valid_depth = np.isfinite(result.depth_map)
+    if (
+        not valid_depth.any()
+        or np.isinf(result.depth_map).any()
+        or np.any(result.depth_map[valid_depth] <= 0)
+    ):
+        raise ValueError("Inference depth map contains invalid metric depth values.")
 
     for food, mask in zip(result.foods, result.masks):
         if (
@@ -74,5 +77,8 @@ def validate_inference_result(result: InferenceResult) -> None:
             raise ValueError("Inference returned an invalid food mask.")
         if not np.any(mask):
             raise ValueError("Inference returned an empty food mask.")
+        # A food mask may contain no valid depth pixels. Keep the detection
+        # in the response with null depth statistics; volume calculation
+        # marks that food as unreliable instead of failing the whole request.
         if food.mask_pixels != int(np.count_nonzero(mask)):
             raise ValueError("Inference mask pixel count does not match its mask.")

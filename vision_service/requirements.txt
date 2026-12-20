@@ -1,22 +1,21 @@
-# ActualPlate inference service dependencies.
+# ActualPlate Vision Service runtime dependencies.
 #
-# This file is separate from the backend's requirements.txt on
-# purpose: the backend must not install torch (2 GB CUDA stack
-# for a service that never runs inference), and the inference
-# service must not install the backend's HTTP/nutrition stack.
+# This file is intentionally separate from the Backend requirements:
+# Backend requests never initialize GPU inference and must not install
+# the Vision Service's PyTorch/model stack.
 #
-# numpy pin: ml-depth-pro (Apple) declares numpy<2 in its own
-# metadata. bootstrap.sh installs it with --no-deps to bypass
-# that pin, and this file pins numpy>=2.1,<3 so that any future
-# plain install of the inference deps cannot downgrade numpy and
-# break Colab's scipy/opencv/jax stack.
+# The pinned MoGe V2 source is packaged by
+# scripts/install_moge_v2_runtime.py. This runtime manifest remains the
+# authoritative dependency contract for the service; MoGe's upstream
+# distribution also declares demo/V3 dependencies that this service does not use.
 
 numpy>=2.1,<3
 
 torch
+torchvision
 transformers
 sam2
-opencv-python
+opencv-python-headless
 pillow
 matplotlib
 scipy
@@ -25,4 +24,6 @@ uvicorn
 nest-asyncio
 python-multipart
 requests
-git+https://github.com/microsoft/MoGe.git
+huggingface-hub
+moderngl
+git+https://github.com/EasternJournalist/utils3d-moge.git@62f09d58509485564e24d5d9f6aac9ee9ebc0c37

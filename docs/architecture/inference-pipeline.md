@@ -18,10 +18,12 @@ stages.
 4. `inference/stages/segmentation.py` runs SAM2 and returns one
    source-image-sized boolean mask for each detection ID.
 5. `inference/stages/depth_estimation.py` runs MoGe-2 and returns a
-   positive finite depth map, resized to the source image dimensions, and a
-   validated focal length.
+   metric depth map with the exact source-image dimensions. MoGe's validity
+   mask is applied explicitly; unknown pixels remain `NaN`.
 6. The pipeline validates stage identity, count and dimensions, calculates
-   per-food depth statistics, and assembles `InferenceResult`.
+   per-food depth statistics, and assembles `InferenceResult`. When no valid
+   depth overlaps one food mask, its depth statistics are `null`; that
+   food remains in the response and its volume is marked unreliable.
 7. `food_analysis/service.py` validates the result and builds the
    existing HTTP response, including optional array serialization and the
    existing volume calculation.
@@ -34,7 +36,7 @@ The model-specific implementations live in:
 |---|---|---|
 | `inference/stages/detection.py` | RGB PIL image, labels, GroundingDINO processor/model, device | `DetectionBatch`: ordered IDs, labels, scores and image-space boxes |
 | `inference/stages/segmentation.py` | RGB uint8 image, `DetectionBatch`, SAM2 predictor | `SegmentationBatch`: same IDs and one non-empty boolean mask per detection |
-| `inference/stages/depth_estimation.py` | RGB uint8 image, MoGe-2 model, device, optional focal override | `DepthEstimate`: positive finite source-sized depth map and focal length |
+| `inference/stages/depth_estimation.py` | RGB uint8 image, MoGe-2 model, device | `DepthEstimate`: source-sized metric depth map; invalid pixels are `NaN` |
 
 The stage data structures are declared in
 `inference/types.py`. `pipeline.py` is responsible for stage order,
@@ -48,13 +50,73 @@ once with nearest-neighbour interpolation to the source image dimensions. The
 same mask instance is used for depth statistics, encoding and the returned
 inference result.
 
+## MoGe-2 geometry contract
+
+The Vision Service uses the MoGe-2 V2 model configured by
+`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported installation path is
+`vision_service/requirements.txt` followed by
+`python scripts/install_moge_v2_runtime.py`. The installer fetches the
+immutable MoGe source revision, builds the V2 source as a service-owned
+runtime package, and preserves the upstream license. It deliberately does not
+install MoGe's distribution metadata, which also declares unused MoGe V3/demo
+dependencies. Runtime dependencies are centrally declared in
+`vision_service/requirements.txt`; CI and `bootstrap.sh` use the same
+installer before running `pip check` and the import smoke test.
+The service uses `opencv-python-headless` only to avoid conflicting GUI and
+headless OpenCV wheels. `bootstrap.sh` runs `pip check` and the dependency
+import smoke test before launching the API. The smoke test does not download
+model weights or prove GPU inference. The former
+`Ruicheng/moge-2-vitl-normal` Hugging Face repository was migrated and its
+weights removed. The Hugging Face model card identifies the current weights
+as CC BY-NC-SA 4.0 (non-commercial use only). This checkpoint is therefore
+not cleared for commercial deployment. Do not deploy the default model for a
+commercial service unless the required rights are obtained or the model is
+replaced with weights whose license has been reviewed and approved. See
+`docs/operations/vision-model-release-gates.md`.
+
+Its `infer()` output depth map and validity mask use the
+input image's spatial dimensions. The depth map is metric depth in metres;
+the model also returns normalized camera intrinsics, but the production
+application does not consume or convert those intrinsics.
+
+The stage calls `infer(..., apply_mask=False)` and applies the model's
+validity mask itself. Pixels marked invalid are represented as `NaN`, not
+as fabricated depth values. Valid pixels must contain positive finite depth.
+The pipeline and result contract require the depth map to match the original
+RGB image dimensions; unexpected dimensions are rejected rather than silently
+resized.
+
+Focal length is deliberately absent from the production inference contract.
+The active volume calculation uses measured food diameter, thickness, depth
+and segmentation masks; it does not use camera focal length. MoGe's inferred
+intrinsics are not treated as a calibrated camera measurement. The API no
+longer accepts `focal_px` or returns `focal_length_px`.
+
+Experimental volume/geometry benchmarks remain separate from production.
+They must use independently supplied dataset calibration or an explicit
+calibration input. A missing calibration makes those experimental variants
+not runnable; the benchmark does not substitute a guessed value.
+
+The remote diagnostic-array endpoint downsamples depth and binary masks to a
+maximum side of 512 pixels. Continuous depth uses area interpolation for this
+downsampling; categorical masks use nearest-neighbour interpolation.
+Experimental ray-based variants must transform the source-image dataset focal
+length to the exact depth-map grid. When combining predicted and
+ground-truth data, masks are aligned to the selected depth grid with
+nearest-neighbour interpolation. The depth-comparison diagnostic upsamples
+predicted depth to the ground-truth grid with linear interpolation. Never pair
+an original-resolution calibration or mask with a downsampled depth map
+without this transformation.
+
+
+Reference: [Pinned Microsoft MoGe V2 inference implementation](https://github.com/microsoft/MoGe/blob/7ff472ddecc2f05fa2efc5396337b3e0de5f7247/moge/model/v2.py).
+
 ## Empty detection outcome
 
 An empty, structurally valid GroundingDINO result means no food was detected.
 It is not treated as a model failure. SAM2 segmentation and MoGe-2 depth
 estimation are skipped. The API keeps its existing response keys; depth fields
-are explicitly `null` because no depth model ran. No depth map or focal
-length is fabricated.
+are explicitly `null` because no depth model ran. No depth map is fabricated.
 
 ## Concurrency and model state
 
