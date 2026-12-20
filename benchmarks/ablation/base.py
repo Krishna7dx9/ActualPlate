@@ -29,7 +29,7 @@ class Item:
         rgb_path: absolute path to the RGB image
         gt_volume_cm3: ground-truth volume from the dataset, if available
         gt_weight_g: ground-truth weight, if available
-        gt_depth_map: (H, W) float32 depth in meters, if available
+        gt_depth_map: (H, W) dataset depth reference; units are adapter-specific
         gt_mask: (H, W) bool food mask, if available
     """
 
