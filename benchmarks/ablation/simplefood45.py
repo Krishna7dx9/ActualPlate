@@ -1,5 +1,5 @@
 """
-SimpleFood45 adapter.
+SimpleFood45 dataset adapter for standalone metadata diagnostics.
 
 Real phone photos of 45 food classes, with ground-truth weight,
 volume, and energy in labels.csv.
@@ -7,10 +7,9 @@ volume, and energy in labels.csv.
 labels.csv columns: image,label,weight,volume,energy
 
 No ground-truth depth, ground-truth mask, or independently calibrated
-camera focal is available. The experimental ray-based volume variants
-must not substitute a guessed focal value for these images. The dataset
-remains useful for diagnostics that do not require camera calibration,
-or when a focal value is supplied independently at runtime.
+camera focal is available. This adapter is retained for dataset metadata
+and diagnostics that do not require those fields; it does not provide
+invented camera calibration or an image-derived volume benchmark.
 
 The food name is exposed via Item.food_label so the remote
 predictor sends the food name to Grounding DINO, not the filename.
@@ -92,8 +91,6 @@ class SimpleFood45Adapter(Adapter):
                 items.append(Item(
                     id=f"{label}/{image_path.stem}",
                     rgb_path=image_path,
-                    # No independently calibrated focal length is available.
-                    focal_length_px=None,
                     gt_volume_cm3=volume,
                     gt_weight_g=weight,
                     gt_depth_map=None,

@@ -153,43 +153,30 @@ def project_depth(
 
 def _cli():
     import argparse
-    p = argparse.ArgumentParser(prog="mesh_projector")
-    p.add_argument("--mesh", required=True)
-    p.add_argument("--transforms", required=True)
-    p.add_argument("--gt-volume", type=float, required=True,
-                   help="Ground-truth volume in cm^3 (from the Excel).")
-    p.add_argument("--size", type=int, default=1024,
-                   help="Projection resolution (square). Lower is faster.")
-    args = p.parse_args()
+
+    parser = argparse.ArgumentParser(
+        prog="mesh_projector",
+        description="Project a MetaFood3D mesh to depth and a food mask.",
+    )
+    parser.add_argument("--mesh", required=True)
+    parser.add_argument("--transforms", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--size", type=int, default=1024)
+    args = parser.parse_args()
 
     depth, mask = project_depth(
-        args.mesh, args.transforms,
+        args.mesh,
+        args.transforms,
         image_size=(args.size, args.size),
     )
-
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(args.output, depth_map_m=depth, food_mask=mask)
     print(f"depth shape: {depth.shape}")
-    print(f"depth min/median/max: "
-          f"{depth.min():.4f} / {np.median(depth):.4f} / {depth.max():.4f} m")
-
-    food = depth[mask]
-    if food.size:
-        print(f"food-only depth min/median/max: "
-              f"{food.min():.4f} / {np.median(food):.4f} / {food.max():.4f} m")
     print(f"mask pixels: {int(mask.sum())}")
-
-    _, _, angle_x = _load_camera(Path(args.transforms))
-    fx = (args.size / 2.0) / np.tan(angle_x / 2.0)
-    print(f"focal from camera_angle_x at size {args.size}: {fx:.4f} px")
-
-    from vision_service.inference.volume import estimate_volume_cm3
-    res = estimate_volume_cm3(depth, mask, fx)
-    ratio = res["volume_cm3"] / args.gt_volume
-    print(f"measured volume: {res['volume_cm3']:.4f} cm^3")
-    print(f"GT volume:       {args.gt_volume:.4f} cm^3")
-    print(f"ratio:           {ratio:.6f}")
-    print(f"target:          1.000000 +/- 0.050000")
-    print(f"[{'PASS' if abs(ratio - 1.0) <= 0.05 else 'FAIL'}]")
+    print(f"depth range (m): {float(depth.min()):.4f} - {float(depth.max()):.4f}")
+    print(f"arrays saved: {args.output}")
+    return 0
 
 
 if __name__ == "__main__":
-    _cli()
+    raise SystemExit(_cli())

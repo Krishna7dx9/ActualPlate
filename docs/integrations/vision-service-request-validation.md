@@ -46,11 +46,10 @@ Supported multipart fields:
 - `file`: exactly one image file.
 - `labels`: comma-delimited, non-blank, unique food labels.
 - `include_arrays`: optional boolean.
-- `debug`: optional boolean.
 - `scale_map`: optional JSON object keyed by food label.
 
 Unknown fields and repeated scalar fields are rejected. The legacy `focal_px`
-field is no longer part of this API and is rejected as an unsupported field.
+field and retired `debug` field are rejected as unsupported fields.
 
 Each `scale_map` entry accepts only `diameter` and `thickness`. Supplied
 measurements must be positive finite numbers. Missing or explicit null

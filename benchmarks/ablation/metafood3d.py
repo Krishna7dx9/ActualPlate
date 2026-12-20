@@ -1,5 +1,5 @@
 """
-MetaFood3D adapter for the ablation harness.
+MetaFood3D dataset adapter for standalone depth and image diagnostics.
 
 Reads the partial Blender-render dataset that was extracted from
 the downloaded archive.
@@ -23,13 +23,6 @@ Expected on-disk layout under the root:
 Ground-truth volume and weight come from the bundled Excel
 file (one row per <Object_name>, <Food_Type> pair).
 
-Camera intrinsics are not stored in a separate file. The
-transforms.json contains "camera_angle_x" (horizontal field of
-view in radians). The focal length in pixels is derived from
-that and the image width:
-
-    focal_px = (W / 2) / tan(camera_angle_x / 2)
-
 Ground-truth mask is derived from the depth map: pixels whose
 depth differs from the plate depth by more than a threshold are
 considered food.
@@ -39,7 +32,6 @@ The adapter is read-only. Nothing is written to the dataset.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
@@ -256,14 +248,6 @@ class MetaFood3DAdapter(Adapter):
         meta: dict,
     ) -> Item:
 
-        transforms_path = item_dir / "transforms.json"
-        with open(transforms_path, "r") as f:
-            transforms = json.load(f)
-
-        # --- Focal length from camera_angle_x ---
-
-        camera_angle_x = float(transforms["camera_angle_x"])
-
         # The RGB image is inside Original/. Find the first frame.
         original_dir = item_dir / "Original"
         if not original_dir.exists():
@@ -274,13 +258,6 @@ class MetaFood3DAdapter(Adapter):
             raise FileNotFoundError("no RGB PNGs in Original/")
 
         rgb_path = rgb_candidates[0]
-        with Image.open(rgb_path) as im:
-            width, height = im.size
-
-        focal_length_px = (
-            (width / 2.0) / float(np.tan(camera_angle_x / 2.0))
-        )
-
         # --- Depth map ---
 
         depth_dir = item_dir / "Depth"
@@ -304,7 +281,6 @@ class MetaFood3DAdapter(Adapter):
         return Item(
             id=item_id,
             rgb_path=rgb_path,
-            focal_length_px=focal_length_px,
             gt_volume_cm3=meta["volume_cm3"],
             gt_weight_g=meta.get("weight_g"),
             gt_depth_map=gt_depth,
@@ -326,11 +302,11 @@ class MetaFood3DAdapter(Adapter):
         Smaller value = closer to camera = food.
         Larger value = farther = plate.
 
-        We normalise to [0, 1] meters for the volume engine. The
-        absolute scale does not matter for the ablation because
-        volume scales with the cube of the height difference
-        between food and plate, which is preserved by any linear
-        map. What matters is that:
+        We retain an ordinal depth proxy in [0, 1]. The original
+        depth-PNG encoding has not been independently calibrated to
+        metres, so this is not metric ground truth and must not be
+        used to validate absolute depth or food-volume accuracy.
+        What this proxy preserves is:
           - food pixels have smaller depth than plate pixels
           - the plate is at the maximum value
         """
@@ -341,10 +317,7 @@ class MetaFood3DAdapter(Adapter):
             arr = arr[..., 0]
 
         # Blender convention here: 255 = far (plate), lower = near (food).
-        # Convert to "distance in meters" with the plate at 1.0 m
-        # and the closest food pixel at 1.0 - max_height.
-        # We do not know max_height yet, so we use raw levels
-        # normalized to [0, 1] and treat the plate as 1.0.
+        # No verified metric encoding has been established for these PNGs.
         v_min = float(arr.min())
         v_max = float(arr.max())
         if v_max <= v_min:
@@ -353,13 +326,9 @@ class MetaFood3DAdapter(Adapter):
         # Larger value = farther. Normalize so 1.0 is the farthest.
         depth_m = (arr - v_min) / (v_max - v_min)   # 0 = nearest, 1 = farthest
 
-        # Blender Z-buffer: what we want is distance from the camera.
-        # Since the plate is the farthest surface at 1.0, food pixels
-        # (smaller) are closer. The volume engine expects depth in
-        # meters with smaller = closer. So we keep the map as-is but
-        # scale it so the range is between 0.9 and 1.0 (a plausible
-        # scene depth spread). This preserves ordering and relative
-        # heights while giving the engine a reasonable numeric range.
+        # Preserve the ordering for depth-shape diagnostics only.
+        # The [0.9, 1.0] interval is a numerical normalization, not
+        # a measured or calibrated camera/scene depth scale.
         depth_m = 0.9 + 0.1 * depth_m
         return depth_m.astype(np.float32)
 

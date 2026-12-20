@@ -34,8 +34,8 @@ def test_food_analysis_logs_typed_provider_error_and_continues_other_foods():
         {"search_query": "beans", "density_g_cm3": 0.9},
     ]
     foods_data = [
-        {"label": "rice", "volume_cm3": 100.0},
-        {"label": "beans", "volume_cm3": 50.0},
+        {"label": "rice", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "beans", "volume_cm3": 50.0, "volume_status": "valid"},
     ]
     provider_error = FatSecretRateLimitError(
         "RATE_LIMITED",

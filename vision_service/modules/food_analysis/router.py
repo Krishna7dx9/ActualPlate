@@ -33,7 +33,6 @@ async def detect(
     file: UploadFile = File(...),
     labels: str = Form(...),
     include_arrays: bool = Form(False),
-    debug: bool = Form(False),
     scale_map: str | None = Form(None),
     x_api_token: str | None = Header(default=None, alias="x-api-token"),
 ) -> JSONResponse:

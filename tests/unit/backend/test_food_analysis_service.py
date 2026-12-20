@@ -80,11 +80,11 @@ def test_detect_geometry_sends_scale_map_and_labels():
 
 def test_merge_volumes_aggregates_duplicate_food_labels():
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
-        {"label": "pizza", "volume_cm3": 50.0},
-        {"label": "fries", "volume_cm3": 30.0},
-        {"label": "", "volume_cm3": 20.0},
-        {"label": "sauce", "volume_cm3": 0.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": 50.0, "volume_status": "valid"},
+        {"label": "fries", "volume_cm3": 30.0, "volume_status": "valid"},
+        {"label": "", "volume_cm3": 20.0, "volume_status": "valid"},
+        {"label": "sauce", "volume_cm3": 0.0, "volume_status": "unreliable"},
     ]
 
     result = service.merge_volumes(foods_data)
@@ -103,9 +103,9 @@ def test_build_nutrition_results_uses_each_food_density():
     ]
 
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
-        {"label": "pizza", "volume_cm3": 50.0},
-        {"label": "fries", "volume_cm3": 30.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": 50.0, "volume_status": "valid"},
+        {"label": "fries", "volume_cm3": 30.0, "volume_status": "valid"},
     ]
 
     with (
@@ -153,7 +153,7 @@ def test_build_nutrition_results_skips_provider_errors():
     ]
 
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
     ]
 
     with (
@@ -282,7 +282,7 @@ def test_build_nutrition_results_logs_provider_exceptions():
         {"search_query": "pizza", "density_g_cm3": 0.9},
     ]
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
     ]
 
     with (
@@ -327,13 +327,42 @@ def test_build_scale_map_preserves_missing_and_invalid_estimates_as_unavailable(
 
 def test_merge_volumes_ignores_non_positive_non_finite_and_boolean_values():
     foods_data = [
-        {"label": "pizza", "volume_cm3": 100.0},
-        {"label": "pizza", "volume_cm3": float("nan")},
-        {"label": "fries", "volume_cm3": float("inf")},
-        {"label": "sauce", "volume_cm3": 0.0},
-        {"label": "rice", "volume_cm3": -2.0},
-        {"label": "burger", "volume_cm3": True},
-        {"label": "", "volume_cm3": 10.0},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": float("nan"), "volume_status": "valid"},
+        {"label": "fries", "volume_cm3": float("inf"), "volume_status": "valid"},
+        {"label": "sauce", "volume_cm3": 0.0, "volume_status": "unreliable"},
+        {"label": "rice", "volume_cm3": -2.0, "volume_status": "valid"},
+        {"label": "burger", "volume_cm3": True, "volume_status": "valid"},
+        {"label": "", "volume_cm3": 10.0, "volume_status": "valid"},
+        {"label": "unsafe", "volume_cm3": 250.0, "volume_status": "unreliable"},
+    ]
+
+    assert service.merge_volumes(foods_data) == {"pizza": 100.0}
+
+
+def test_build_nutrition_results_never_scales_unreliable_volume():
+    detected_foods = [
+        {"search_query": "pizza", "density_g_cm3": 0.9},
+    ]
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 500.0, "volume_status": "unreliable"},
+    ]
+
+    with (
+        patch.object(service, "search_food") as mock_search,
+        patch.object(service, "scale_nutrition_to_mass") as mock_scaler,
+    ):
+        result = service.build_nutrition_results(detected_foods, foods_data)
+
+    assert result == []
+    mock_search.assert_not_called()
+    mock_scaler.assert_not_called()
+
+
+def test_merge_volumes_never_uses_unreliable_volume_for_nutrition():
+    foods_data = [
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": 500.0, "volume_status": "unreliable"},
     ]
 
     assert service.merge_volumes(foods_data) == {"pizza": 100.0}
@@ -341,8 +370,8 @@ def test_merge_volumes_ignores_non_positive_non_finite_and_boolean_values():
 
 def test_merge_volumes_rejects_overflowed_totals():
     foods_data = [
-        {"label": "pizza", "volume_cm3": 1e308},
-        {"label": "pizza", "volume_cm3": 1e308},
+        {"label": "pizza", "volume_cm3": 1e308, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": 1e308, "volume_status": "valid"},
     ]
 
     assert service.merge_volumes(foods_data) == {}
@@ -356,10 +385,10 @@ def test_build_nutrition_results_skips_invalid_density_and_mass():
         {"search_query": "overflow", "density_g_cm3": 1e308},
     ]
     foods_data = [
-        {"label": "bad-density", "volume_cm3": 100.0},
-        {"label": "boolean-density", "volume_cm3": 100.0},
-        {"label": "pizza", "volume_cm3": 100.0},
-        {"label": "overflow", "volume_cm3": 1e308},
+        {"label": "bad-density", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "boolean-density", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "pizza", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "overflow", "volume_cm3": 1e308, "volume_status": "valid"},
     ]
 
     with (
@@ -404,7 +433,7 @@ def test_image_analysis_rejects_scaling_errors_before_aggregation():
     from backend.app.modules.nutrition.nutrition_scaler import NutritionScalingError
 
     detected_foods = [{"search_query": "rice", "density_g_cm3": 0.8}]
-    foods_data = [{"label": "rice", "volume_cm3": 100.0}]
+    foods_data = [{"label": "rice", "volume_cm3": 100.0, "volume_status": "valid"}]
 
     with (
         patch.object(service, "search_food", return_value={"food_name": "Rice"}),
@@ -428,8 +457,8 @@ def test_image_analysis_keeps_other_foods_when_one_scaling_record_is_invalid():
         {"search_query": "beans", "density_g_cm3": 0.9},
     ]
     foods_data = [
-        {"label": "rice", "volume_cm3": 100.0},
-        {"label": "beans", "volume_cm3": 50.0},
+        {"label": "rice", "volume_cm3": 100.0, "volume_status": "valid"},
+        {"label": "beans", "volume_cm3": 50.0, "volume_status": "valid"},
     ]
 
     with (

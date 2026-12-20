@@ -89,7 +89,11 @@ def merge_volumes(foods_data: list) -> dict:
 
         label = normalize_food_label(item.get("label"))
         volume = item.get("volume_cm3")
-        if label is None or not is_positive_finite_number(volume):
+        if (
+            label is None
+            or item.get("volume_status") != "valid"
+            or not is_positive_finite_number(volume)
+        ):
             continue
 
         volumes_by_label.setdefault(label.lower(), []).append(float(volume))

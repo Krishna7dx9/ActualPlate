@@ -24,9 +24,10 @@ stages.
    per-food depth statistics, and assembles `InferenceResult`. When no valid
    depth overlaps one food mask, its depth statistics are `null`; that
    food remains in the response and its volume is marked unreliable.
-7. `food_analysis/service.py` validates the result and builds the
-   existing HTTP response, including optional array serialization and the
-   existing volume calculation.
+7. `food_analysis/service.py` validates the result, calls the centralized
+   volume calculator for each food with complete scale inputs, and builds the
+   HTTP response. Optional array serialization remains in the application
+   service.
 
 ## Stage contracts
 
@@ -87,26 +88,41 @@ RGB image dimensions; unexpected dimensions are rejected rather than silently
 resized.
 
 Focal length is deliberately absent from the production inference contract.
-The active volume calculation uses measured food diameter, thickness, depth
-and segmentation masks; it does not use camera focal length. MoGe's inferred
-intrinsics are not treated as a calibrated camera measurement. The API no
+The selected volume calculation uses food diameter, thickness, depth and
+segmentation masks; it does not use camera focal length. MoGe's inferred
+intrinsics are not treated as calibrated camera measurements. The API no
 longer accepts `focal_px` or returns `focal_length_px`.
 
-Experimental volume/geometry benchmarks remain separate from production.
-They must use independently supplied dataset calibration or an explicit
-calibration input. A missing calibration makes those experimental variants
-not runnable; the benchmark does not substitute a guessed value.
+## Active volume calculation
+
+`food_analysis/service.py` owns response construction and invokes
+`food_analysis/volume_calculator.py`. Volume calculation is not performed in
+`router.py` or `inference/pipeline.py`. The calculator receives the source
+depth map, matching boolean food mask, image-space bounding box, and explicit
+positive finite thickness and diameter. It preserves the selected formula:
+normalize depth within the mask, multiply by thickness, derive pixel area from
+diameter divided by bounding-box width, then sum the mask's height contributions.
+
+The calculator rejects malformed array contracts and returns an unreliable
+result with a null volume for invalid measurements, depth, masks, bounding
+boxes, insufficient mask/depth support, zero-height results or arithmetic
+overflow. It does not supply defaults or estimate missing measurements.
+Backend nutrition processing accepts only food records with
+`volume_status: valid` and positive finite volume values. An unreliable
+volume is excluded before mass and nutrition calculations.
+
+The previous supporting-plane/RANSAC volume estimator was experimental and
+is not part of the production system. Its focal-calibration, local support
+surface, ray-intersection and plane-specific debug dependencies have been
+retired. See [ADR-0003](../decisions/ADR-0003-retire-plane-fitting-volume-estimator.md)
+and the [historical benchmark index](../benchmarks/plane-fitting-retirement.md).
 
 The remote diagnostic-array endpoint downsamples depth and binary masks to a
 maximum side of 512 pixels. Continuous depth uses area interpolation for this
 downsampling; categorical masks use nearest-neighbour interpolation.
-Experimental ray-based variants must transform the source-image dataset focal
-length to the exact depth-map grid. When combining predicted and
-ground-truth data, masks are aligned to the selected depth grid with
-nearest-neighbour interpolation. The depth-comparison diagnostic upsamples
-predicted depth to the ground-truth grid with linear interpolation. Never pair
-an original-resolution calibration or mask with a downsampled depth map
-without this transformation.
+Standalone depth-quality diagnostics may compare predictions and ground-truth
+depth after aligning both arrays to the same grid. These diagnostics do not
+invoke the production volume calculation or a camera-calibrated ray estimator.
 
 
 Reference: [Pinned Microsoft MoGe V2 inference implementation](https://github.com/microsoft/MoGe/blob/7ff472ddecc2f05fa2efc5396337b3e0de5f7247/moge/model/v2.py).

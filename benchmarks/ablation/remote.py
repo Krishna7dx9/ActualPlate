@@ -1,8 +1,7 @@
-"""Remote predictions for the experimental ablation harness.
+"""Remote depth and segmentation arrays for standalone diagnostics.
 
-The production /detect response contains depth and masks only. Any
-focal length used by an experimental volume estimator must come from
-the dataset's independent camera calibration, never from MoGe output.
+The adapter deliberately returns model outputs only. It does not retrieve,
+infer, or attach camera calibration or volume estimates.
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +17,14 @@ import requests
 from PIL import Image
 
 from benchmarks.ablation.base import Item
-from benchmarks.ablation.variants import Predictions
+
+
+@dataclass(frozen=True)
+class Predictions:
+    """Depth map and food mask returned by the Vision Service."""
+
+    depth_map: np.ndarray
+    mask: np.ndarray
 
 
 def _decode_npz(b64: str) -> np.ndarray:
@@ -81,8 +88,8 @@ def predictions_from_endpoint(
     if depth_map.ndim != 2 or mask.ndim != 2 or mask.shape != depth_map.shape:
         raise ValueError("Returned depth and mask arrays have mismatched dimensions.")
 
-    # Predictions contains model outputs only. Dataset calibration remains
-    # attached to Item and is supplied explicitly by the experimental variant.
+    # Keep this response adapter independent of camera calibration and
+    # volume-estimation code.
     return Predictions(
         depth_map=depth_map,
         mask=mask,

@@ -354,6 +354,22 @@ def test_detect_rejects_unsupported_multipart_fields_before_inference():
     analyze.assert_not_awaited()
 
 
+def test_detect_rejects_retired_debug_field_as_unsupported_field():
+    with patch(
+        "vision_service.modules.food_analysis.router.service.analyze_food_image"
+    ) as analyze:
+        response = client.post(
+            "/detect",
+            files={"file": ("meal.jpg", make_image("JPEG"), "image/jpeg")},
+            data={"labels": "rice", "debug": "true"},
+            headers={"x-api-token": "test-token"},
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Request contains unsupported fields."}
+    analyze.assert_not_called()
+
+
 def test_detect_rejects_removed_focal_override_as_unsupported_field():
     with patch(
         "vision_service.modules.food_analysis.router.service.analyze_food_image",

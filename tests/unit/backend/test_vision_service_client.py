@@ -56,7 +56,6 @@ def test_detect_sends_original_bytes_as_multipart_with_configured_timeout(monkey
     )
     assert request_kwargs["data"] == {
         "labels": "pizza",
-        "debug": "false",
         "scale_map": '{"pizza": {"diameter": 12.0}}',
     }
     assert request_kwargs["headers"] == {"x-api-token": "test-token"}

@@ -1,12 +1,10 @@
 """
 Depth quality measurement — a permanent benchmark.
 
-The volume ablation harness (run.py) answers: "which input to volume
-is wrong?"  It does not answer: "in what way is the depth wrong?"
-
-This module answers the second question. It runs a depth predictor on
-each item, compares the output to the dataset's ground-truth depth, and
-reports metrics that distinguish scale error from shape error.
+This standalone diagnostic evaluates depth predictions independently
+from food-volume estimation. It runs a depth predictor on each item, compares
+the output to the dataset's ground-truth depth, and reports metrics that
+distinguish scale error from shape error. It does not call a volume estimator.
 
 Metrics:
 
@@ -73,7 +71,7 @@ class DepthQualityRow:
     verdict: str
 
 
-DepthPredictor = Callable  # (item) -> (depth_map, optional predictor focal; not used for volume calibration)
+DepthPredictor = Callable  # (item) -> depth_map
 
 
 # ----------------------------------------------------------------------
@@ -85,7 +83,7 @@ def depth_pro_predictor(item):
     """
     Run Apple Depth Pro on the item's RGB render.
 
-    Returns (depth_map, focal_length_px) for the standalone Depth Pro diagnostic.
+    Returns the predicted depth map. Focal estimates are not part of this diagnostic.
 
     Requires the checkpoint at /content/ml-depth-pro/checkpoints/depth_pro.pt
     and chdirs into /content/ml-depth-pro so Depth Pro's hardcoded
@@ -114,19 +112,20 @@ def depth_pro_predictor(item):
     image, _, f_px = depth_pro.load_rgb(str(item.rgb_path))
 
     if f_px is None:
-        # PNG has no EXIF. Fall back to a documented default FOV.
-        h, w = np.asarray(image).shape[:2]
-        f_px = 0.5 * w / np.tan(np.deg2rad(50.0 / 2))
+        raise ValueError(
+            "Depth Pro did not provide an image focal estimate; "
+            "the diagnostic will not invent a camera field of view."
+        )
 
     with torch.no_grad():
         pred = model.infer(transform(image).to("cuda"), f_px=f_px)
     depth_map = pred["depth"].detach().cpu().numpy().squeeze().astype(np.float32)
 
-    return depth_map, float(f_px)
+    return depth_map
 
 
 def remote_predictor(item):
-    """Fetch depth/masks; return only independently supplied dataset calibration."""
+    """Fetch the depth map from Vision Service for depth-only comparison."""
     from benchmarks.ablation.remote import predictions_from_endpoint
 
     endpoint = os.environ.get("VISION_INFERENCE_ENDPOINT", "").strip()
@@ -139,7 +138,7 @@ def remote_predictor(item):
         endpoint = endpoint.rstrip("/") + "/detect"
 
     preds = predictions_from_endpoint(item, endpoint)
-    return preds.depth_map, None
+    return preds.depth_map
 
 
 PREDICTORS = {
@@ -179,7 +178,7 @@ def measure_item(item, predictor):
     if item.gt_depth_map is None:
         raise ValueError("item has no gt_depth_map")
 
-    pred, _ = predictor(item)
+    pred = predictor(item)
     gt = item.gt_depth_map
 
     if pred.shape != gt.shape:
