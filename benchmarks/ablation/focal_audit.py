@@ -1,15 +1,12 @@
-"""
-Focal audit on the SimpleFood45 bagel JPGs.
+"""Standalone EXIF metadata inspection for the SimpleFood45 bagel images.
 
-Question: is the pipeline's reported focal_length_px the same
-as the focal encoded in the EXIF metadata?
+This utility reports available focal-length metadata. A 35 mm-equivalent
+value can be converted to an approximate pixel focal using the image
+diagonal; raw focal length in millimetres cannot be converted to pixels
+without the camera sensor dimensions and image crop information.
 
-If they match, Interpretation A holds: Depth Pro's depth is
-wrong.
-If they differ by a scale factor, Interpretation B holds: the
-pipeline is using a wrong focal, and Depth Pro may be correct.
-
-Reads EXIF directly with PIL. No tunnel, no Colab, no API.
+It does not inspect or validate MoGe predictions and does not provide a
+production calibration value.
 """
 
 from __future__ import annotations
@@ -67,51 +64,12 @@ def focal_px_from_exif(exif: dict):
 def main():
     jpgs = sorted(JPG_DIR.glob("*.jpg"))[:N]
     print("=" * 72)
-    print("FOCAL AUDIT — SimpleFood45 bagels")
+    print("EXIF FOCAL METADATA AUDIT")
     print("=" * 72)
-    print(f"  folder: {JPG_DIR}")
-    print(f"  images: {len(jpgs)}")
-    print()
+    print("Reported 35 mm-equivalent pixel focal is an estimate only.")
+    print("Do not treat it as production camera calibration without validating")
+    print("sensor size, crop, orientation, and image-resize conventions.")
 
-    for i, p in enumerate(jpgs, 1):
-        try:
-            e = read_exif(p)
-        except Exception as exc:
-            print(f"[{i}/{N}] {p.name}: EXIF read failed: {exc}")
-            continue
-
-        f35 = e.get("FocalLengthIn35mmFilm")
-        f_mm = e.get("FocalLength")
-        w = e.get("ImageWidth")
-        h = e.get("ImageLength")
-        make = e.get("Make")
-        model = e.get("Model")
-        orient = e.get("Orientation")
-
-        f_px_35, f_mm_raw = focal_px_from_exif(e)
-
-        print(f"[{i}/{N}] {p.name}")
-        print(f"    make / model:      {make}  {model}")
-        print(f"    image size (WxH):  {w} x {h}")
-        print(f"    Orientation tag:   {orient}")
-        print(f"    FocalLength:       {f_mm}")
-        print(f"    FocalLengthIn35:   {f35}")
-        if f_px_35:
-            print(f"    f_px (35mm-equiv): {f_px_35:.1f} px")
-        else:
-            print(f"    f_px (35mm-equiv): cannot compute (no 35mm tag)")
-        print()
-
-    print("=" * 72)
-    print("COMPARE WITH PIPELINE'S REPORTED f_px = 2440.2")
-    print("=" * 72)
-    print()
-    print("Interpretation rules:")
-    print("  - if EXIF f_px ~= 2440 -> focal is correct, Depth Pro's")
-    print("    depth is 2.6x too large (Interpretation A)")
-    print("  - if EXIF f_px ~= 6300 -> pipeline is using a 2.6x too")
-    print("    small focal (Interpretation B)")
-    print("  - if EXIF f_px is something else, we have a third case")
 
 
 if __name__ == "__main__":
