@@ -8,8 +8,13 @@ import numpy as np
 import torch
 from PIL import Image
 
+from vision_service.modules.food_analysis.contracts import (
+    is_finite_number,
+    is_positive_finite_number,
+    validate_inference_result,
+)
+
 from vision_service.config import SHOW_VISUALIZATIONS
-from vision_service.modules.food_analysis.contracts import validate_inference_result
 from vision_service.modules.food_analysis.inference.models import (
     ModelInitializationError,
     ensure_models_loaded,
@@ -33,8 +38,44 @@ from vision_service.modules.food_analysis.visualization import (
 )
 
 
+def _validate_detection_batch(detections, image_shape: tuple[int, int]) -> None:
+    """Validate the detection-stage contract before invoking segmentation."""
+    if (detections.image_height, detections.image_width) != image_shape:
+        raise InferenceStageError(
+            "pipeline",
+            "Detection dimensions do not match the source image.",
+        )
+
+    detection_ids = tuple(item.detection_id for item in detections.detections)
+    if detection_ids != tuple(range(len(detections.detections))):
+        raise InferenceStageError(
+            "pipeline",
+            "Detection identities are not unique and ordered.",
+        )
+
+    for detection in detections.detections:
+        x1, y1, x2, y2 = detection.box
+        if (
+            not isinstance(detection.label, str)
+            or not detection.label.strip()
+            or not all(is_finite_number(value) for value in detection.box)
+            or not is_finite_number(detection.score)
+            or not 0.0 <= float(detection.score) <= 1.0
+            or x1 < 0
+            or y1 < 0
+            or x2 > image_shape[1]
+            or y2 > image_shape[0]
+            or x2 <= x1
+            or y2 <= y1
+        ):
+            raise InferenceStageError(
+                "pipeline",
+                "Detection stage returned an invalid detection.",
+            )
+
+
 def _validate_stage_pairing(detections, segmentations) -> None:
-    """Reject count or identity drift before masks are paired with detections."""
+    """Validate mask identity and geometry before invoking depth estimation."""
     if len(detections.detections) != len(segmentations.segmentations):
         raise InferenceStageError(
             "pipeline",
@@ -47,6 +88,44 @@ def _validate_stage_pairing(detections, segmentations) -> None:
         raise InferenceStageError(
             "pipeline",
             "Segmentation identity and ordering do not match detections.",
+        )
+
+    expected_shape = (detections.image_height, detections.image_width)
+    if segmentations.image_shape != expected_shape:
+        raise InferenceStageError(
+            "pipeline",
+            "Segmentation dimensions do not match the source image.",
+        )
+
+    for segmentation in segmentations.segmentations:
+        mask = segmentation.mask
+        if (
+            not isinstance(mask, np.ndarray)
+            or mask.dtype != np.bool_
+            or mask.shape != expected_shape
+            or not np.any(mask)
+        ):
+            raise InferenceStageError(
+                "pipeline",
+                "Segmentation stage returned an invalid mask.",
+            )
+
+
+def _validate_depth_estimate(depth_estimate, image_shape: tuple[int, int]) -> None:
+    """Validate depth-stage output before calculating per-food statistics."""
+    depth_map = depth_estimate.depth_map
+    if (
+        not isinstance(depth_map, np.ndarray)
+        or depth_map.ndim != 2
+        or depth_map.shape != image_shape
+        or not np.issubdtype(depth_map.dtype, np.number)
+        or not np.isfinite(depth_map).all()
+        or np.any(depth_map <= 0)
+        or not is_positive_finite_number(depth_estimate.focal_length_px)
+    ):
+        raise InferenceStageError(
+            "pipeline",
+            "Depth-estimation stage returned an invalid result.",
         )
 
 
@@ -80,6 +159,7 @@ def detect_and_measure(
             model=model_bundle.grounding_dino,
             device=model_bundle.device,
         )
+        _validate_detection_batch(detections, (image_height, image_width))
 
         if SHOW_VISUALIZATIONS:
             boxes = np.asarray(
@@ -130,18 +210,8 @@ def detect_and_measure(
             device=model_bundle.device,
             focal_px_override=focal_px_override,
         )
+        _validate_depth_estimate(depth_estimate, (image_height, image_width))
         depth_map = depth_estimate.depth_map
-
-        if depth_map.shape != (image_height, image_width):
-            raise InferenceStageError(
-                "pipeline",
-                "Depth estimation dimensions do not match the source image.",
-            )
-        if segmentations.image_shape != depth_map.shape:
-            raise InferenceStageError(
-                "pipeline",
-                "Segmentation and depth dimensions do not match.",
-            )
 
         foods: list[FoodDetection] = []
         masks: list[np.ndarray] = []
