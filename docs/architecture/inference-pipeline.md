@@ -80,6 +80,15 @@ They must use independently supplied dataset calibration or an explicit
 calibration input. A missing calibration makes those experimental variants
 not runnable; the benchmark does not substitute a guessed value.
 
+The remote diagnostic-array endpoint downsamples depth and binary masks to a
+maximum side of 512 pixels. Experimental ray-based variants must use the focal
+length transformed to the exact depth-map grid from the source-image
+calibration. When combining predicted and ground-truth data, masks are aligned
+to the selected depth grid using nearest-neighbour interpolation; continuous
+depth maps use linear interpolation. Never pair an original-resolution
+calibration or mask with a downsampled depth map without this transformation.
+
+
 Reference: [Pinned Microsoft MoGe V2 inference implementation](https://github.com/microsoft/MoGe/blob/7ff472ddecc2f05fa2efc5396337b3e0de5f7247/moge/model/v2.py).
 
 ## Empty detection outcome
