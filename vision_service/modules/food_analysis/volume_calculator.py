@@ -47,6 +47,17 @@ def _valid_bbox(bbox: object, image_shape: tuple[int, int]) -> bool:
     )
 
 
+def _bbox_overlaps_mask(bbox: object, mask: np.ndarray) -> bool:
+    """Require the image-space box to cover at least one food-mask pixel."""
+    x1, y1, x2, y2 = (float(value) for value in bbox)
+    height, width = mask.shape
+    left = max(0, int(math.floor(x1)))
+    top = max(0, int(math.floor(y1)))
+    right = min(width, int(math.ceil(x2)))
+    bottom = min(height, int(math.ceil(y2)))
+    return right > left and bottom > top and bool(np.any(mask[top:bottom, left:right]))
+
+
 def calculate_food_volume(
     *,
     depth_map: np.ndarray,
@@ -92,6 +103,8 @@ def calculate_food_volume(
 
     if not _valid_bbox(bbox, depth_map.shape):
         return _unreliable("Bounding box is invalid or outside the source image.")
+    if not _bbox_overlaps_mask(bbox, mask):
+        return _unreliable("Bounding box does not overlap the food mask.")
 
     # NaN is the depth-stage representation for unknown geometry and is
     # allowed only outside the food mask. Infinite and non-positive finite
