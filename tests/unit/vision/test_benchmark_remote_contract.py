@@ -131,9 +131,11 @@ def test_experimental_volume_variant_uses_only_item_dataset_calibration(
         fake_estimate_volume_cm3,
     )
 
+    image_path = tmp_path / "bagel.png"
+    Image.new("RGB", (8, 8), color="white").save(image_path)
     item = Item(
         id="Bagel/bagel_1",
-        rgb_path=tmp_path / "bagel.png",
+        rgb_path=image_path,
         focal_length_px=750.0,
         gt_volume_cm3=100.0,
     )
@@ -167,3 +169,68 @@ def test_experimental_volume_variant_rejects_missing_dataset_calibration(
 
     with pytest.raises(ValueError, match="independently calibrated focal length"):
         variant_A(item, predictions)
+
+def test_experimental_variants_rescale_dataset_focal_and_align_masks(
+    monkeypatch,
+    tmp_path,
+):
+    from benchmarks.ablation.base import Item
+    from benchmarks.ablation.variants import (
+        Predictions,
+        variant_A,
+        variant_B,
+        variant_C,
+    )
+
+    image_path = tmp_path / "source.png"
+    Image.new("RGB", (128, 96), color="white").save(image_path)
+
+    item = Item(
+        id="Bagel/bagel_1",
+        rgb_path=image_path,
+        focal_length_px=800.0,
+        gt_volume_cm3=100.0,
+        gt_depth_map=np.ones((48, 64), dtype=np.float32),
+        gt_mask=np.ones((48, 64), dtype=bool),
+    )
+    predictions = Predictions(
+        depth_map=np.ones((12, 16), dtype=np.float32),
+        mask=np.ones((12, 16), dtype=bool),
+    )
+
+    calls = []
+
+    def fake_estimate_volume_cm3(*, depth_map, mask, focal_length_px):
+        calls.append(
+            {
+                "depth_shape": depth_map.shape,
+                "mask_shape": mask.shape,
+                "focal_length_px": focal_length_px,
+            }
+        )
+        return {"volume_cm3": 12.5}
+
+    monkeypatch.setattr(
+        "benchmarks.ablation.variants.estimate_volume_cm3",
+        fake_estimate_volume_cm3,
+    )
+
+    assert variant_A(item, predictions) == 12.5
+    assert variant_B(item, predictions) == 12.5
+    assert variant_C(item, predictions) == 12.5
+
+    assert calls[0] == {
+        "depth_shape": (12, 16),
+        "mask_shape": (12, 16),
+        "focal_length_px": 100.0,
+    }
+    assert calls[1] == {
+        "depth_shape": (48, 64),
+        "mask_shape": (48, 64),
+        "focal_length_px": 400.0,
+    }
+    assert calls[2] == {
+        "depth_shape": (12, 16),
+        "mask_shape": (12, 16),
+        "focal_length_px": 100.0,
+    }
