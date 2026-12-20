@@ -23,11 +23,11 @@ def decode_npz(b):
     return np.load(io.BytesIO(base64.b64decode(b)))["arr"]
 
 
-def post(url, files, data, attempts=6):
+def post(url, files, data, headers, attempts=6):
     last = None
     for i in range(attempts):
         try:
-            r = requests.post(url, files=files, data=data, timeout=300)
+            r = requests.post(url, files=files, data=data, headers=headers, timeout=300)
             if r.status_code < 500:
                 return r
             last = requests.HTTPError(str(r.status_code))
@@ -59,11 +59,20 @@ def main(argv=None):
     image_bytes = JPG.read_bytes()
     print(f"  bytes: {len(image_bytes)}", flush=True)
 
+    api_token = os.environ.get("VISION_API_TOKEN", "").strip()
+    if not api_token:
+        raise ValueError("VISION_API_TOKEN is required for the Vision Service.")
+
     print("[3/6] POSTing to /detect (waiting for response)", flush=True)
     t0 = time.time()
     with open(JPG, "rb") as f:
-        r = post(url, {"file": (JPG.name, f, "image/jpeg")},
-                 {"labels": "bagel", "include_arrays": "true"}, 6)
+        r = post(
+            url,
+            {"file": (JPG.name, f, "image/jpeg")},
+            {"labels": "bagel", "include_arrays": "true"},
+            {"x-api-token": api_token},
+            6,
+        )
     print(f"  status {r.status_code} in {time.time()-t0:.1f}s", flush=True)
     r.raise_for_status()
     body = r.json()
