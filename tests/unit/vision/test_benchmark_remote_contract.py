@@ -70,7 +70,7 @@ def test_remote_benchmark_uses_dataset_focal_and_authenticated_actual_media_type
     }
     assert predictions.depth_map.shape == (16, 12)
     assert predictions.mask.shape == (16, 12)
-    assert predictions.focal_length_px == 800.0 * 12 / 128
+    assert not hasattr(predictions, "focal_length_px")
 
 
 def test_remote_benchmark_does_not_invent_missing_dataset_focal(
@@ -111,4 +111,4 @@ def test_remote_benchmark_does_not_invent_missing_dataset_focal(
         "https://vision.example/detect",
     )
 
-    assert predictions.focal_length_px is None
+    assert not hasattr(predictions, "focal_length_px")
