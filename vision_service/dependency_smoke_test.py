@@ -41,6 +41,22 @@ def main() -> int:
     if not MOGE_MODEL_ID:
         raise RuntimeError("MOGE_MODEL_ID must be configured.")
 
+    expected_moge_distribution = "actualplate-moge-v2-runtime"
+    expected_moge_version = "2.0.0+actualplate.7ff472d"
+    installed_moge_version = importlib.metadata.version(
+        expected_moge_distribution
+    )
+    if installed_moge_version != expected_moge_version:
+        raise RuntimeError(
+            "Unexpected MoGe runtime package version: "
+            f"{installed_moge_version!r}"
+        )
+    if "moge" in installed:
+        raise RuntimeError(
+            "The upstream MoGe metapackage must not be installed; "
+            "use the service-owned V2 runtime package."
+        )
+
     print(f"Python: {sys.version.split()[0]}")
     print(f"PyTorch: {torch.__version__}")
     print(f"NumPy: {numpy.__version__}")
@@ -50,6 +66,7 @@ def main() -> int:
     print(f"MoGe V2 import: {MoGeModel.__module__}")
     print(f"SAM2 predictor import: {SAM2ImagePredictor.__name__}")
     print(f"MoGe model ID: {MOGE_MODEL_ID}")
+    print(f"MoGe runtime package: {installed_moge_version}")
     print(f"Initial model state: {get_model_status()['state']}")
     print("Dependency imports passed; model checkpoints were not loaded.")
     return 0
