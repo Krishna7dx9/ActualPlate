@@ -74,7 +74,7 @@ They must use independently supplied dataset calibration or an explicit
 calibration input. A missing calibration makes those experimental variants
 not runnable; the benchmark does not substitute a guessed value.
 
-Reference: [Microsoft MoGe V2 inference contract](https://github.com/microsoft/MoGe/blob/main/moge/model/v2.py).
+Reference: [Pinned Microsoft MoGe V2 inference implementation](https://github.com/microsoft/MoGe/blob/7ff472ddecc2f05fa2efc5396337b3e0de5f7247/moge/model/v2.py).
 
 ## Empty detection outcome
 
