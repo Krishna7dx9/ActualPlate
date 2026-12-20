@@ -65,6 +65,28 @@ def test_detect_preserves_supported_image_bytes_and_format(
     assert analyze.await_args.kwargs["labels"] == ["Chicken tikka"]
 
 
+def test_detect_keeps_missing_physical_measurements_unavailable():
+    with patch(
+        "vision_service.modules.food_analysis.router.service.analyze_food_image",
+        new_callable=AsyncMock,
+        return_value={"foods": []},
+    ) as analyze:
+        response = client.post(
+            "/detect",
+            files={"file": ("meal.jpg", make_image("JPEG"), "image/jpeg")},
+            data={
+                "labels": "rice",
+                "scale_map": json.dumps({"rice": {"diameter": 12.0}}),
+            },
+            headers={"x-api-token": "test-token"},
+        )
+
+    assert response.status_code == 200
+    assert analyze.await_args.kwargs["scale_map"] == {
+        "rice": {"diameter": 12.0, "thickness": None}
+    }
+
+
 def test_detect_rejects_empty_image_before_inference():
     with patch(
         "vision_service.modules.food_analysis.router.service.analyze_food_image",
@@ -89,6 +111,7 @@ def test_detect_rejects_empty_image_before_inference():
         ("photo.jpg", make_image("PNG"), "image/jpeg", 415),
         ("photo.png", make_image("JPEG"), "image/png", 415),
         ("document.bmp", make_image("BMP"), "image/bmp", 415),
+        ("unsupported-format.bmp", make_image("BMP"), "image/png", 415),
     ],
 )
 def test_detect_rejects_corrupt_unsupported_or_mismatched_images(
@@ -114,6 +137,11 @@ def test_detect_rejects_corrupt_unsupported_or_mismatched_images(
 
 def test_detect_rejects_oversized_upload_before_decoding(monkeypatch):
     image_bytes = make_image("PNG")
+    monkeypatch.setattr(
+        validation,
+        "MAX_IMAGE_UPLOAD_BYTES",
+        len(image_bytes) - 1,
+    )
     monkeypatch.setattr(
         router_module,
         "MAX_IMAGE_UPLOAD_BYTES",

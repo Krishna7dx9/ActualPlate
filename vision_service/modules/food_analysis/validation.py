@@ -1,6 +1,5 @@
 import io
 import json
-import warnings
 from typing import Any
 
 from PIL import Image, UnidentifiedImageError
@@ -259,45 +258,47 @@ def validate_uploaded_image(
         )
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
-                actual_media_type = SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
-                if actual_media_type is None:
-                    raise VisionInputValidationError(
-                        status_code=415,
-                        detail="Unsupported image format.",
-                    )
-                if actual_media_type != declared_media_type:
-                    raise VisionInputValidationError(
-                        status_code=415,
-                        detail="Image content does not match the declared media type.",
-                    )
+        # Pillow's process-wide warning filters are not changed here. The
+        # explicit application pixel limit rejects warned-about dimensions
+        # before decode; Pillow's hard decompression-bomb exception is mapped
+        # below as a second defensive check.
+        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+            actual_media_type = SUPPORTED_MEDIA_TYPES.get(uploaded_image.format)
+            if actual_media_type is None:
+                raise VisionInputValidationError(
+                    status_code=415,
+                    detail="Unsupported image format.",
+                )
+            if actual_media_type != declared_media_type:
+                raise VisionInputValidationError(
+                    status_code=415,
+                    detail="Image content does not match the declared media type.",
+                )
 
-                width, height = uploaded_image.size
-                if (
-                    width <= 0
-                    or height <= 0
-                    or width > MAX_IMAGE_WIDTH
-                    or height > MAX_IMAGE_HEIGHT
-                    or width * height > MAX_IMAGE_PIXEL_COUNT
-                ):
-                    raise VisionInputValidationError(
-                        status_code=413,
-                        detail="Image dimensions exceed the maximum allowed limits.",
-                    )
+            width, height = uploaded_image.size
+            if (
+                width <= 0
+                or height <= 0
+                or width > MAX_IMAGE_WIDTH
+                or height > MAX_IMAGE_HEIGHT
+                or width * height > MAX_IMAGE_PIXEL_COUNT
+            ):
+                raise VisionInputValidationError(
+                    status_code=413,
+                    detail="Image dimensions exceed the maximum allowed limits.",
+                )
 
-                if getattr(uploaded_image, "n_frames", 1) != 1:
-                    raise VisionInputValidationError(
-                        status_code=415,
-                        detail="Animated images are not supported.",
-                    )
+            if getattr(uploaded_image, "n_frames", 1) != 1:
+                raise VisionInputValidationError(
+                    status_code=415,
+                    detail="Animated images are not supported.",
+                )
 
-                uploaded_image.verify()
+            uploaded_image.verify()
 
-            # verify() checks structure; load() forces a complete pixel decode.
-            with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
-                uploaded_image.load()
+        # verify() checks structure; load() forces a complete pixel decode.
+        with Image.open(io.BytesIO(image_bytes)) as uploaded_image:
+            uploaded_image.load()
     except VisionInputValidationError:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
