@@ -56,3 +56,9 @@ measurements must be positive finite numbers. Missing or explicit null
 measurements remain unavailable; the service never invents physical
 dimensions. A food without the measurements required for volume calculation
 continues to have an unreliable volume result rather than a fabricated value.
+
+
+The response serialization formats, including the distinct normal and
+include_arrays=true payload contracts consumed by Backend, Web, and benchmark
+clients, are documented in
+[Vision Service serialization contract](vision-service-serialization.md).

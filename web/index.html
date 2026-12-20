@@ -276,6 +276,7 @@ import {
   createSseLifecycleState,
   finishSseLifecycle,
 } from "./sse-lifecycle.js";
+import { buildPreviewDataUri } from "./preview-contract.js";
 
 const API_URL = "https://api.actualplate.tech/upload-image-stream";
 const STEPS = ['gemma','dino','sam2','depth','volume','nutrition'];
@@ -495,9 +496,9 @@ function updateStep(data) {
   }
   if (data.image) {
     const img = $('img-' + id);
-    if (img) {
-      const mediaType = id === 'depth' ? 'image/png' : 'image/jpeg';
-      img.src = 'data:' + mediaType + ';base64,' + data.image;
+    const previewDataUri = buildPreviewDataUri(id, data.image);
+    if (img && previewDataUri) {
+      img.src = previewDataUri;
       img.classList.add('show');
     }
   }

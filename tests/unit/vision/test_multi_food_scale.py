@@ -1,3 +1,5 @@
+import base64
+import cv2
 import pytest
 import json
 import io
@@ -32,7 +34,6 @@ def mock_inference_result():
         mask_pixels=250000, # 500x500 area
         depth_m={"min": 1.0, "max": 1.5},
         bbox=[10.0, 10.0, 110.0, 110.0], # 100x100 box
-        mask_b64="Ym9ndXM=",
     )
     food2 = FoodDetection(
         label="fries",
@@ -40,7 +41,7 @@ def mock_inference_result():
         mask_pixels=250000, 
         depth_m={"min": 1.2, "max": 1.3},
         bbox=[200.0, 200.0, 300.0, 300.0], # 100x100 box
-        mask_b64="Ym9ndXM=",
+
     )
     
     # FIX: Make the masks 500x500 to match the depth map
@@ -133,6 +134,69 @@ def test_api_rejects_invalid_scale_map_values(scale_map):
     assert response.status_code == 400
 
 
+def test_include_arrays_uses_npz_for_mask_and_keeps_raw_depth_separate(
+    mock_inference_result,
+):
+    import base64
+    import io
+    from vision_service.modules.food_analysis.service import build_detection_response
+
+    original_depth = mock_inference_result.depth_map.copy()
+    response = build_detection_response(
+        mock_inference_result,
+        parsed_scale_map={},
+        include_arrays=True,
+        request_id="array-contract",
+    )
+
+    mask_payload = base64.b64decode(
+        response["foods"][0]["mask_b64"],
+        validate=True,
+    )
+    with np.load(io.BytesIO(mask_payload), allow_pickle=False) as archive:
+        assert archive.files == ["arr"]
+        mask_array = archive["arr"]
+
+    depth_payload = base64.b64decode(response["depth_map_b64"], validate=True)
+    with np.load(io.BytesIO(depth_payload), allow_pickle=False) as archive:
+        assert archive.files == ["arr"]
+        depth_array = archive["arr"]
+
+    preview_payload = base64.b64decode(response["depth_b64"], validate=True)
+    preview = cv2.imdecode(
+        np.frombuffer(preview_payload, dtype=np.uint8),
+        cv2.IMREAD_COLOR,
+    )
+
+    assert mask_array.shape == (500, 500)
+    assert mask_array.dtype == np.uint8
+    assert set(np.unique(mask_array).tolist()) == {1}
+    assert depth_array.shape == (500, 500)
+    assert depth_array.dtype == np.float32
+    assert np.allclose(depth_array, original_depth)
+    assert preview is not None
+    assert preview.shape == (500, 500, 3)
+    assert np.allclose(mock_inference_result.depth_map, original_depth)
+
+
+def test_response_encodes_each_mask_once_after_inference(mock_inference_result):
+    from vision_service.modules.food_analysis import serialization
+    from vision_service.modules.food_analysis.service import build_detection_response
+
+    with patch(
+        "vision_service.modules.food_analysis.serialization.encode_mask_png",
+        wraps=serialization.encode_mask_png,
+    ) as encode_mask:
+        build_detection_response(
+            mock_inference_result,
+            parsed_scale_map={},
+            include_arrays=False,
+            request_id="single-mask-encoding",
+        )
+
+    assert encode_mask.call_count == len(mock_inference_result.masks)
+
+
 def test_api_marks_zero_volume_unreliable_instead_of_valid(mock_inference_result):
     from vision_service.modules.food_analysis.service import build_detection_response
 
@@ -181,7 +245,15 @@ def test_api_keeps_gemma_scale_in_volume_calculation(mock_inference_result):
     assert food["volume_status"] == "valid"
     assert food["volume_cm3"] > 0
     assert food["scale_factor_applied"] == pytest.approx(0.1)
-    assert food["mask_b64"] == "Ym9ndXM="
+    encoded_mask = base64.b64decode(food["mask_b64"], validate=True)
+    decoded_mask = cv2.imdecode(
+        np.frombuffer(encoded_mask, dtype=np.uint8),
+        cv2.IMREAD_UNCHANGED,
+    )
+    assert encoded_mask.startswith(b"\x89PNG\r\n\x1a\n")
+    assert decoded_mask.shape == (500, 500)
+    assert decoded_mask.dtype == np.uint8
+    assert set(np.unique(decoded_mask).tolist()) == {255}
 
 
 
@@ -199,9 +271,14 @@ def test_api_rejects_failed_or_empty_depth_preview_encoding(
 ):
     from vision_service.modules.food_analysis.service import build_detection_response
 
+    successful_mask_encoding = (True, np.array([1, 2, 3], dtype=np.uint8))
     with patch(
         "vision_service.modules.food_analysis.serialization.cv2.imencode",
-        return_value=encode_result,
+        side_effect=[
+            successful_mask_encoding,
+            successful_mask_encoding,
+            encode_result,
+        ],
     ):
         with pytest.raises(RuntimeError, match="Unable to encode depth preview"):
             build_detection_response(

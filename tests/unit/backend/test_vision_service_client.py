@@ -1,5 +1,8 @@
+import base64
 from unittest.mock import MagicMock, patch
 
+import cv2
+import numpy as np
 import pytest
 import requests
 
@@ -160,14 +163,20 @@ def test_detect_rejects_response_missing_foods_collection(monkeypatch):
             client.detect(b"image-bytes", ["pizza"], "image/jpeg")
 
 
-def _valid_food_record(**overrides):
-    import base64
+def _encode_png_mask(mask: np.ndarray | None = None) -> str:
+    if mask is None:
+        mask = np.array([[0, 255], [255, 0]], dtype=np.uint8)
+    success, encoded = cv2.imencode(".png", mask)
+    assert success
+    return base64.b64encode(encoded.tobytes()).decode("ascii")
 
+
+def _valid_food_record(**overrides):
     record = {
         "label": "pizza",
         "volume_cm3": 12.5,
         "volume_status": "valid",
-        "mask_b64": base64.b64encode(b"png-mask").decode("ascii"),
+        "mask_b64": _encode_png_mask(),
     }
     record.update(overrides)
     return record
@@ -183,6 +192,12 @@ def _valid_food_record(**overrides):
         _valid_food_record(volume_cm3=True),
         _valid_food_record(mask_b64=None),
         _valid_food_record(mask_b64="not base64!"),
+        _valid_food_record(mask_b64=base64.b64encode(b"not-a-png").decode("ascii")),
+        _valid_food_record(
+            mask_b64=_encode_png_mask(
+                np.array([[0, 127], [255, 0]], dtype=np.uint8)
+            )
+        ),
         _valid_food_record(label=" "),
         _valid_food_record(volume_status="unknown"),
     ],
@@ -246,3 +261,55 @@ def test_detect_skips_mask_payload_validation_when_masks_are_preview_only(
         )
 
     assert len(result["foods"]) == 2
+
+
+
+def test_detect_accepts_binary_png_mask_with_matching_source_dimensions(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {
+        "foods": [_valid_food_record()],
+        "image_width": 2,
+        "image_height": 2,
+    }
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        result = client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+    assert result["foods"][0]["label"] == "pizza"
+
+
+def test_detect_rejects_mask_dimensions_that_do_not_match_source(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {
+        "foods": [_valid_food_record()],
+        "image_width": 12,
+        "image_height": 12,
+    }
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")
+
+
+def test_detect_rejects_incomplete_source_dimensions_when_provided(monkeypatch):
+    client = build_client(monkeypatch)
+    response = MagicMock()
+    response.json.return_value = {
+        "foods": [_valid_food_record()],
+        "image_width": 2,
+    }
+
+    with patch(
+        "backend.app.integrations.vision_service_client.requests.post",
+        return_value=response,
+    ):
+        with pytest.raises(VisionServiceError, match="invalid response"):
+            client.detect(b"image-bytes", ["pizza"], "image/jpeg")

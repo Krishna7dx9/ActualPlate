@@ -1,4 +1,5 @@
 import base64
+import binascii
 import json
 import logging
 
@@ -15,6 +16,9 @@ from backend.app.modules.food_analysis.types import ValidatedImage
 
 
 logger = logging.getLogger(__name__)
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
 
 _PREVIEW_COLORS = (
     (0, 255, 0),
@@ -59,7 +63,7 @@ def _decode_preview_mask(mask_b64: object) -> np.ndarray | None:
 
     try:
         mask_bytes = base64.b64decode(mask_b64, validate=True)
-    except ValueError:
+    except (ValueError, binascii.Error):
         logger.warning(
             "Skipping preview mask with invalid Base64",
             extra={"event": "stream_preview_mask_invalid_base64"},
@@ -70,6 +74,13 @@ def _decode_preview_mask(mask_b64: object) -> np.ndarray | None:
         logger.warning(
             "Skipping empty preview mask",
             extra={"event": "stream_preview_mask_empty"},
+        )
+        return None
+
+    if not mask_bytes.startswith(_PNG_SIGNATURE):
+        logger.warning(
+            "Skipping preview mask that is not a PNG payload",
+            extra={"event": "stream_preview_mask_invalid_format"},
         )
         return None
 
@@ -85,9 +96,16 @@ def _decode_preview_mask(mask_b64: object) -> np.ndarray | None:
         )
         return None
 
-    if mask is None or mask.ndim != 2 or mask.size == 0:
+    if (
+        mask is None
+        or mask.ndim != 2
+        or mask.dtype != np.uint8
+        or mask.size == 0
+        or not np.isin(mask, (0, 255)).all()
+        or not np.any(mask)
+    ):
         logger.warning(
-            "Skipping preview mask that did not decode to a valid image",
+            "Skipping preview mask that did not decode to a binary grayscale PNG",
             extra={"event": "stream_preview_mask_decode_failed"},
         )
         return None

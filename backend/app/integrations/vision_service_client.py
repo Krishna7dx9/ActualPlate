@@ -1,8 +1,11 @@
 import base64
+import binascii
 import json
 import logging
 import os
 
+import cv2
+import numpy as np
 import requests
 
 from backend.app.config import get_vision_service_timeouts
@@ -13,6 +16,7 @@ from backend.app.modules.food_analysis.contracts import (
 
 
 logger = logging.getLogger(__name__)
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 class VisionServiceError(RuntimeError):
@@ -23,10 +27,26 @@ def _validate_foods_response(
     foods: object,
     *,
     validate_mask_payloads: bool = True,
+    image_width: object = None,
+    image_height: object = None,
 ) -> None:
-    """Validate worker food records and optionally enforce encoded mask payloads."""
+    """Validate worker food records and their documented mask PNG contract."""
+
     if not isinstance(foods, list):
         raise ValueError("foods must be a list.")
+
+    expected_shape = None
+    if image_width is not None or image_height is not None:
+        if (
+            not isinstance(image_width, int)
+            or isinstance(image_width, bool)
+            or image_width <= 0
+            or not isinstance(image_height, int)
+            or isinstance(image_height, bool)
+            or image_height <= 0
+        ):
+            raise ValueError("worker image dimensions are invalid.")
+        expected_shape = (image_height, image_width)
 
     for food in foods:
         if not isinstance(food, dict):
@@ -42,11 +62,33 @@ def _validate_foods_response(
 
             try:
                 decoded_mask = base64.b64decode(mask_b64, validate=True)
-            except ValueError as exc:
+            except (ValueError, binascii.Error) as exc:
                 raise ValueError("food record mask is invalid.") from exc
 
             if not decoded_mask:
                 raise ValueError("food record mask is empty.")
+            if not decoded_mask.startswith(_PNG_SIGNATURE):
+                raise ValueError("food record mask must be a PNG image.")
+
+            try:
+                mask_array = cv2.imdecode(
+                    np.frombuffer(decoded_mask, dtype=np.uint8),
+                    cv2.IMREAD_UNCHANGED,
+                )
+            except cv2.error as exc:
+                raise ValueError("food record mask PNG is invalid.") from exc
+
+            if (
+                mask_array is None
+                or mask_array.ndim != 2
+                or mask_array.dtype != np.uint8
+                or mask_array.size == 0
+                or not np.isin(mask_array, (0, 255)).all()
+                or not np.any(mask_array)
+            ):
+                raise ValueError("food record mask must be a non-empty binary grayscale PNG.")
+            if expected_shape is not None and mask_array.shape != expected_shape:
+                raise ValueError("food record mask dimensions do not match the source image.")
 
         volume_status = food.get("volume_status")
         volume = food.get("volume_cm3")
@@ -155,6 +197,8 @@ class VisionServiceClient:
             _validate_foods_response(
                 payload.get("foods"),
                 validate_mask_payloads=validate_mask_payloads,
+                image_width=payload.get("image_width"),
+                image_height=payload.get("image_height"),
             )
         except ValueError as exc:
             logger.error(

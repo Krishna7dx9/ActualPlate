@@ -14,8 +14,10 @@ const newHtml = html.replace('{{API_URL}}', apiUrl);
 
 if (!fs.existsSync('dist')) fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync(outputPath, newHtml);
-fs.copyFileSync(
-  path.join(process.cwd(), 'sse-lifecycle.js'),
-  path.join(process.cwd(), 'dist', 'sse-lifecycle.js'),
-);
-console.log('Built index.html and copied sse-lifecycle.js successfully');
+for (const asset of ['sse-lifecycle.js', 'preview-contract.js']) {
+  fs.copyFileSync(
+    path.join(process.cwd(), asset),
+    path.join(process.cwd(), 'dist', asset),
+  );
+}
+console.log('Built index.html and copied frontend contract helpers successfully');
