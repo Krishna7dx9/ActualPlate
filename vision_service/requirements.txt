@@ -4,7 +4,8 @@
 # Backend requests never initialize GPU inference and must not install
 # the Vision Service's PyTorch/model stack.
 #
-# Install the pinned MoGe V2 source separately with requirements-moge.txt.
+# Install the pinned MoGe V2 source separately with pip install --no-deps
+# and the immutable upstream V2 commit documented in bootstrap.sh/CI.
 # Its upstream package metadata also declares MoGe V3/demo dependencies;
 # those are not needed by this service's V2 inference path.
 
