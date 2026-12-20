@@ -64,14 +64,12 @@ def check_one(item, endpoint, focal_px):
     preds = predictions_from_endpoint(item, endpoint, timeout_s=300)
     depth = preds.depth_map
     mask = preds.mask
-    valid_food_depth = depth[mask]
-    valid_food_depth = valid_food_depth[
-        np.isfinite(valid_food_depth) & (valid_food_depth > 0)
-    ]
+    valid_mask = mask & np.isfinite(depth) & (depth > 0)
+    valid_food_depth = depth[valid_mask]
     if valid_food_depth.size < 100:
         return None
 
-    w_px = mask_width(mask)
+    w_px = mask_width(valid_mask)
     if w_px < 10:
         return None
 
@@ -88,7 +86,7 @@ def check_one(item, endpoint, focal_px):
 
     return {
         "item_id": item.id,
-        "f_px": float(f_px),
+        "f_px": float(focal_px),
         "w_px": int(w_px),
         "z_implied_m": float(z_implied),
         "z_depthpro_m": float(z_depthpro),
