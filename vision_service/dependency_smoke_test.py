@@ -27,8 +27,11 @@ EXPECTED_MOGE_VERSION = "2.0.0+actualplate.7ff472d"
 
 def _require_version(distribution: str, expected: str) -> str:
     installed = importlib.metadata.version(distribution)
-    normalized = installed.split("+", maxsplit=1)[0]
-    if normalized != expected:
+    if "+" in expected:
+        matches = installed == expected
+    else:
+        matches = installed.split("+", maxsplit=1)[0] == expected
+    if not matches:
         raise RuntimeError(
             f"{distribution} version mismatch: expected {expected}, found {installed}."
         )

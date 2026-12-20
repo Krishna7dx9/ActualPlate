@@ -6,6 +6,7 @@ from vision_service.install_dependencies import (
     read_runtime_dependency_contract,
     resolve_torch_index_url,
 )
+from vision_service.dependency_smoke_test import _require_version
 
 
 def test_runtime_manifest_pins_a_matching_torch_and_torchvision_pair():
@@ -78,3 +79,25 @@ def test_cuda_runtime_wheel_mapping_is_explicit():
     assert EXPECTED_VERSIONS["torch"] == "2.14.1"
     assert EXPECTED_VERSIONS["torchvision"] == "0.29.1"
     assert EXPECTED_VERSIONS["transformers"] == "5.27.1"
+
+
+
+def test_runtime_smoke_requires_exact_local_version_for_moge(monkeypatch):
+    monkeypatch.setattr(
+        "vision_service.dependency_smoke_test.importlib.metadata.version",
+        lambda _name: "2.0.0+actualplate.7ff472d",
+    )
+
+    assert _require_version(
+        "actualplate-moge-v2-runtime",
+        "2.0.0+actualplate.7ff472d",
+    ) == "2.0.0+actualplate.7ff472d"
+
+
+def test_runtime_smoke_accepts_platform_torch_build_suffix(monkeypatch):
+    monkeypatch.setattr(
+        "vision_service.dependency_smoke_test.importlib.metadata.version",
+        lambda _name: "2.14.1+cpu",
+    )
+
+    assert _require_version("torch", "2.14.1") == "2.14.1+cpu"
