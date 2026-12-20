@@ -3,7 +3,7 @@ Command-line entry point for the volume ablation harness.
 
 Usage:
 
-    # GT-only variants (D..I). No Colab needed. Runs on laptop.
+    # GT-only variants (D..I). No remote model service needed. Runs on laptop.
     python -m benchmarks.ablation.cli --dataset metafood3d --limit 20
 
     # All variants (A..I). Requires live remote Vision Service /detect endpoint.
@@ -20,7 +20,7 @@ Behavior:
 
 Predictions (GroundingDINO + SAM2 + MoGe-2 output) are optional. When they
 cannot be produced -- for example, on a laptop without a GPU and
-without a live Colab endpoint -- the harness still runs the
+without a reachable remote Vision Service -- the harness still runs the
 GT-only variants D..I. Variants A, B, C are skipped in that
 case because they need live predictions.
 
