@@ -10,7 +10,7 @@ class FoodDetection:
     label: str
     score: float
     mask_pixels: int
-    depth_m: dict
+    depth_m: dict[str, float | None]
     bbox: list[float] | None = None
     mask_b64: str | None = None
 
