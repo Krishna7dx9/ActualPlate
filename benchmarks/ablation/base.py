@@ -26,9 +26,10 @@ Datasets currently planned:
   a 3D scan. All three inputs have ground truth.
 
 - SimpleFood45: real phone photos with ground-truth weight and
-  volume, but no ground-truth depth and no ground-truth mask.
-  Only the full pipeline (variant A) can run. Used to measure
-  real-world MAPE, not to isolate inputs.
+  volume, but no ground-truth depth, ground-truth mask, or
+  independently calibrated camera focal. The legacy ray-based
+  volume variants are therefore not runnable without an explicit
+  calibration; do not substitute a guessed focal value.
 """
 
 from __future__ import annotations
