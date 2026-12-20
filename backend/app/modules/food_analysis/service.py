@@ -12,7 +12,10 @@ from backend.app.modules.food_analysis.contracts import (
 from backend.app.modules.food_analysis.providers.food_recognition import detect_food
 from backend.app.modules.food_analysis.types import ValidatedImage
 from backend.app.modules.nutrition.aggregator import aggregate_nutrition
-from backend.app.modules.nutrition.nutrition_scaler import (\n    NutritionScalingError,\n    scale_nutrition_to_mass,\n)
+from backend.app.modules.nutrition.nutrition_scaler import (
+    NutritionScalingError,
+    scale_nutrition_to_mass,
+)
 from backend.app.modules.nutrition.providers.fatsecret_client import (
     FatSecretError,
     search_food,
