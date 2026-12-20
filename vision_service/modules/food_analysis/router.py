@@ -17,7 +17,6 @@ from vision_service.modules.food_analysis.validation import (
     VisionInputValidationError,
     parse_food_labels,
     parse_scale_map,
-    validate_focal_px,
     validate_request_fields,
     validate_uploaded_image,
     validate_upload_size,
@@ -35,7 +34,6 @@ async def detect(
     labels: str = Form(...),
     include_arrays: bool = Form(False),
     debug: bool = Form(False),
-    focal_px: float | None = Form(None),
     scale_map: str | None = Form(None),
     x_api_token: str | None = Header(default=None, alias="x-api-token"),
 ) -> JSONResponse:
@@ -52,7 +50,6 @@ async def detect(
 
         food_labels = parse_food_labels(labels)
         parsed_scale_map = parse_scale_map(scale_map)
-        focal_px_override = validate_focal_px(focal_px)
 
         # UploadFile.size is calculated by the multipart parser. Use it for an
         # early rejection, then enforce the same limit on a bounded stream read.
@@ -80,7 +77,6 @@ async def detect(
         response_data = await service.analyze_food_image(
             image_bytes=image_bytes,
             labels=food_labels,
-            focal_px_override=focal_px_override,
             scale_map=parsed_scale_map,
             include_arrays=include_arrays,
             request_id=request_id,
