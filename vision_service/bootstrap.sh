@@ -39,7 +39,7 @@ python -m pip install -r "$REPO_DIR/vision_service/requirements.txt"
 
 echo "[2/3] Installing the pinned MoGe V2 source without its
        unrelated MoGe V3/demo dependency set."
-python -m pip install -r "$REPO_DIR/vision_service/requirements-moge.txt"
+python -m pip install --no-deps "git+https://github.com/microsoft/MoGe.git@7ff472ddecc2f05fa2efc5396337b3e0de5f7247"
 
 echo "[3/3] Checking dependency consistency and required imports."
 python -m pip check
