@@ -58,7 +58,7 @@ jobs:
         FATSECRET_LIVE_TESTS: "0"
       run: |
         # This must skip without contacting the external provider.
-        pytest integration_tests/test_fatsecret_live.py -m integration -v
+        pytest tests/integration/backend/test_fatsecret_live.py -m integration -v
 
   vision-service-dependency-contract:
     runs-on: ubuntu-latest
