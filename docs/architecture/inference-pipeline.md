@@ -51,10 +51,11 @@ inference result.
 ## MoGe-2 geometry contract
 
 The Vision Service uses the MoGe-2 V2 model configured by
-`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported
-installation path is `vision_service/requirements.txt` followed by
-`vision_service/requirements-moge.txt`; the latter installs the pinned V2
-source without the upstream package's unrelated MoGe V3/demo dependencies.
+`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported installation path is `vision_service/requirements.txt`
+followed by `python -m pip install --no-deps` with the immutable MoGe V2
+Git revision recorded in `vision_service/bootstrap.sh` and CI. The upstream
+package metadata also describes unrelated MoGe V3/demo dependencies, which
+are intentionally not installed for this V2-only service.
 The service uses `opencv-python-headless` only to avoid conflicting GUI and
 headless OpenCV wheels. `bootstrap.sh` runs `pip check` and the dependency
 import smoke test before launching the API. The smoke test does not download
