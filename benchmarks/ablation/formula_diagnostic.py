@@ -18,7 +18,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cv2
 import numpy as np
+from PIL import Image
 
 from benchmarks.ablation.depth_quality import PREDICTORS
 from vision_service.inference.volume import estimate_volume_cm3
@@ -73,9 +75,37 @@ def run(dataset: str, predictor_name: str, limit: int | None):
             print(f"    predictor failed: {exc}")
             continue
 
+        gt_depth = np.asarray(item.gt_depth_map, dtype=np.float32)
+        gt_mask = np.asarray(item.gt_mask, dtype=bool)
+        if (
+            gt_depth.ndim != 2
+            or gt_mask.shape != gt_depth.shape
+            or predicted_depth.ndim != 2
+        ):
+            print("    skipped: predicted depth, GT depth and mask must be 2D and shape-compatible")
+            continue
+
+        with Image.open(item.rgb_path) as source_image:
+            source_width = source_image.width
+        if source_width <= 0:
+            print("    skipped: invalid source image width")
+            continue
+
+        # The endpoint downsamples arrays to a maximum side of 512. Resize the
+        # predicted map to the GT grid and scale the dataset focal to that same
+        # grid before comparing either depth source.
+        target_height, target_width = gt_depth.shape
+        if predicted_depth.shape != gt_depth.shape:
+            predicted_depth = cv2.resize(
+                np.asarray(predicted_depth, dtype=np.float32),
+                (target_width, target_height),
+                interpolation=cv2.INTER_LINEAR,
+            )
+        focal_on_gt_grid = dataset_focal * target_width / float(source_width)
+
         combo_inputs = {
-            COMBOS[0]: (predicted_depth, item.gt_mask, dataset_focal),
-            COMBOS[1]: (item.gt_depth_map, item.gt_mask, dataset_focal),
+            COMBOS[0]: (predicted_depth, gt_mask, focal_on_gt_grid),
+            COMBOS[1]: (gt_depth, gt_mask, focal_on_gt_grid),
         }
         row = {
             "item_id": item.id,
