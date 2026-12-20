@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import math
 from typing import Any
 
-import cv2
 import numpy as np
 import torch
 
@@ -24,25 +22,21 @@ def _to_numpy(value: Any) -> np.ndarray:
     return np.asarray(value)
 
 
-def _extract_focal_length(prediction: dict, focal_px_override: float | None) -> float:
-    intrinsics = prediction.get("intrinsics")
-    if intrinsics is not None:
-        matrix = _to_numpy(intrinsics)
-        if matrix.shape == (1, 3, 3):
-            focal_length = float(matrix[0, 0, 0])
-        elif matrix.shape == (3, 3):
-            focal_length = float(matrix[0, 0])
-        else:
-            raise InferenceStageError("depth_estimation", "MoGe-2 returned malformed camera intrinsics.")
-    elif focal_px_override is not None:
-        focal_length = float(focal_px_override)
-    else:
-        # Preserve the established API fallback for models that omit intrinsics.
-        focal_length = 1000.0
-
-    if not math.isfinite(focal_length) or focal_length <= 0:
-        raise InferenceStageError("depth_estimation", "MoGe-2 returned an invalid focal length.")
-    return focal_length
+def _remove_single_batch_dimension(
+    value: np.ndarray,
+    *,
+    expected_dimensions: int,
+    field_name: str,
+) -> np.ndarray:
+    """Accept MoGe's documented unbatched or single-item batched output."""
+    if value.ndim == expected_dimensions + 1 and value.shape[0] == 1:
+        value = value[0]
+    if value.ndim != expected_dimensions:
+        raise InferenceStageError(
+            "depth_estimation",
+            f"MoGe-2 returned a malformed {field_name} shape.",
+        )
+    return value
 
 
 def estimate_depth(
@@ -50,9 +44,14 @@ def estimate_depth(
     image: np.ndarray,
     model: Any,
     device: torch.device,
-    focal_px_override: float | None = None,
 ) -> DepthEstimate:
-    """Run MoGe-2 and return a validated metric depth map in source-image space."""
+    """Return MoGe-2 metric depth in source-image coordinates.
+
+    Focal length and camera intrinsics are intentionally not part of the
+    production inference contract. The active volume calculation does not
+    consume them, and the application has no independently calibrated
+    camera parameters for single-image inputs.
+    """
     try:
         if (
             not isinstance(image, np.ndarray)
@@ -70,40 +69,69 @@ def estimate_depth(
         ).div_(255.0)
         image_tensor = image_tensor.permute(2, 0, 1).unsqueeze(0)
 
-        prediction = model.infer(image_tensor)
+        # MoGe-2 masks invalid geometry by replacing depth with +inf when
+        # apply_mask=True. Request the raw depth and apply its validity mask
+        # explicitly so invalid pixels can be represented as NaN.
+        prediction = model.infer(image_tensor, apply_mask=False)
         if not isinstance(prediction, dict) or "depth" not in prediction:
             raise InferenceStageError("depth_estimation", "MoGe-2 returned no depth map.")
+        if "mask" not in prediction:
+            raise InferenceStageError("depth_estimation", "MoGe-2 returned no validity mask.")
 
-        depth_map = _to_numpy(prediction["depth"])
-        while depth_map.ndim > 2 and depth_map.shape[0] == 1:
-            depth_map = depth_map[0]
-        if depth_map.ndim != 2 or not np.issubdtype(depth_map.dtype, np.number):
-            raise InferenceStageError("depth_estimation", "MoGe-2 returned a malformed depth map.")
-
-        depth_map = np.asarray(depth_map, dtype=np.float32)
-        if not np.isfinite(depth_map).all() or np.any(depth_map <= 0):
-            raise InferenceStageError("depth_estimation", "MoGe-2 returned non-positive or non-finite depth values.")
-
-        if depth_map.shape != (image_height, image_width):
-            depth_map = cv2.resize(
-                depth_map,
-                (image_width, image_height),
-                interpolation=cv2.INTER_LINEAR,
-            ).astype(np.float32)
-
-        if (
-            depth_map.shape != (image_height, image_width)
-            or not np.isfinite(depth_map).all()
-            or np.any(depth_map <= 0)
-        ):
-            raise InferenceStageError("depth_estimation", "Resized depth map failed validation.")
-
-        focal_length_px = _extract_focal_length(prediction, focal_px_override)
-        return DepthEstimate(
-            depth_map=np.ascontiguousarray(depth_map),
-            focal_length_px=focal_length_px,
+        raw_depth = _remove_single_batch_dimension(
+            _to_numpy(prediction["depth"]),
+            expected_dimensions=2,
+            field_name="depth map",
         )
+        raw_mask = _remove_single_batch_dimension(
+            _to_numpy(prediction["mask"]),
+            expected_dimensions=2,
+            field_name="validity mask",
+        )
+
+        expected_shape = (image_height, image_width)
+        if raw_depth.shape != expected_shape or raw_mask.shape != expected_shape:
+            raise InferenceStageError(
+                "depth_estimation",
+                "MoGe-2 output dimensions do not match the source image.",
+            )
+        if raw_mask.dtype != np.bool_:
+            raise InferenceStageError(
+                "depth_estimation",
+                "MoGe-2 returned a validity mask with an invalid type.",
+            )
+        if not np.issubdtype(raw_depth.dtype, np.number):
+            raise InferenceStageError(
+                "depth_estimation",
+                "MoGe-2 returned a depth map with an invalid type.",
+            )
+
+        depth_values = np.asarray(raw_depth, dtype=np.float32)
+        valid_mask = np.asarray(raw_mask, dtype=bool)
+        if not np.any(valid_mask):
+            raise InferenceStageError(
+                "depth_estimation",
+                "MoGe-2 returned no valid depth pixels.",
+            )
+
+        valid_depth = depth_values[valid_mask]
+        if not np.isfinite(valid_depth).all() or np.any(valid_depth <= 0):
+            raise InferenceStageError(
+                "depth_estimation",
+                "MoGe-2 returned invalid metric depth at pixels marked valid.",
+            )
+
+        # Invalid MoGe pixels are explicitly unknown. Do not invent a depth
+        # value for them; downstream volume logic already excludes non-finite
+        # depth values from its per-food statistics and integration.
+        depth_map = np.full(expected_shape, np.nan, dtype=np.float32)
+        depth_map[valid_mask] = valid_depth
+
+        return DepthEstimate(depth_map=np.ascontiguousarray(depth_map))
     except InferenceStageError:
         raise
     except Exception as exc:
-        raise InferenceStageError("depth_estimation", "MoGe-2 depth estimation failed.") from exc
+        raise InferenceStageError(
+            "depth_estimation",
+            "MoGe-2 depth estimation failed.",
+        ) from exc
