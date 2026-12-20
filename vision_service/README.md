@@ -39,3 +39,52 @@ For Cloudflare, install the official `cloudflared` executable on PATH or set
 
 See `docs/integrations/vision-service-runtime.md` for interpreter selection,
 GPU requirements, startup arguments and lifecycle behavior.
+
+## Application structure
+
+The Vision Service follows the Backend's layered package conventions: application
+modules own HTTP/use-case boundaries, providers isolate external model SDKs,
+inference owns model lifecycle and stage orchestration, and observability is
+kept outside business modules.
+
+```text
+vision_service/
+├── main.py
+├── config.py
+├── modules/
+│   ├── food_analysis/
+│   │   ├── router.py
+│   │   ├── service.py
+│   │   ├── response_builder.py
+│   │   ├── validation.py
+│   │   ├── contracts.py
+│   │   ├── types.py
+│   │   ├── domain.py
+│   │   ├── numbers.py
+│   │   ├── serialization.py
+│   │   ├── visualization.py
+│   │   ├── volume_calculator.py
+│   │   ├── auth.py
+│   │   ├── providers/
+│   │   │   ├── grounding_dino.py
+│   │   │   ├── sam2.py
+│   │   │   └── moge.py
+│   │   └── inference/
+│   │       ├── models.py
+│   │       ├── pipeline.py
+│   │       ├── contracts.py
+│   │       ├── types.py
+│   │       └── stages/
+│   └── health/
+└── observability/
+
+scripts/vision_service/  # bootstrap, launcher and environment verification
+tests/unit/vision/       # deterministic Vision Service tests
+tests/integration/vision/ # installed-runtime smoke tests
+```
+
+HTTP routing does not load model SDKs directly. The application service
+coordinates inference and response construction; providers only construct
+their respective models; the inference package owns model lifecycle and the
+GroundingDINO → SAM2 → MoGe stage pipeline. Deployment commands and tests are
+kept outside the application package.

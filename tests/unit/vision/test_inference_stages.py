@@ -32,7 +32,7 @@ from vision_service.modules.food_analysis.inference.types import (
     Segmentation,
     SegmentationBatch,
 )
-from vision_service.modules.food_analysis.types import InferenceResult
+from vision_service.modules.food_analysis.inference.types import InferenceResult
 
 
 def make_image_bytes(size=(16, 16)) -> bytes:

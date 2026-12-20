@@ -1,60 +1,8 @@
-from dataclasses import dataclass, field
+"""Application and HTTP response types for food analysis."""
+
 from typing import Literal, TypedDict
 
-import numpy as np
-
-
-class FoodDepthStatistics(TypedDict):
-    """Per-food raw metric-depth statistics in meters."""
-
-    min: float | None
-    median: float | None
-    max: float | None
-
-
-@dataclass
-class FoodDetection:
-    """One numerical food detection assembled by the inference pipeline."""
-
-    label: str
-    score: float
-    mask_pixels: int
-    depth_m: FoodDepthStatistics
-    bbox: list[float] | None = None
-
-
-@dataclass
-class InferenceResult:
-    """Inference output, including raw arrays for downstream processing.
-
-    A missing depth map is valid only when detection returned no food items.
-    This avoids fabricating a depth map when downstream model stages are
-    intentionally skipped for an empty detection batch.
-    """
-
-    foods: list[FoodDetection]
-    image_width: int
-    image_height: int
-    depth_unit: str
-    depth_map: np.ndarray | None = field(repr=False)
-    masks: list[np.ndarray] = field(repr=False)
-
-    def json_fields(self) -> dict:
-        return {
-            "foods": [
-                {
-                    "label": food.label,
-                    "score": food.score,
-                    "mask_pixels": food.mask_pixels,
-                    "depth_m": food.depth_m,
-                    "bbox": food.bbox,
-                }
-                for food in self.foods
-            ],
-            "image_width": self.image_width,
-            "image_height": self.image_height,
-            "depth_unit": self.depth_unit,
-        }
+from vision_service.modules.food_analysis.domain import FoodDepthStatistics
 
 
 VolumeStatus = Literal["valid", "unreliable"]
@@ -101,6 +49,3 @@ class ErrorResponse(TypedDict):
     """Stable FastAPI error body; request correlation is in X-Request-ID."""
 
     detail: str
-
-
-ScaleMap = dict[str, dict[str, float | None]]

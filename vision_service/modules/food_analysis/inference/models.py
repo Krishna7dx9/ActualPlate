@@ -16,6 +16,9 @@ from typing import Any, Callable
 
 import torch
 
+from vision_service.modules.food_analysis.providers.grounding_dino import load_grounding_dino
+from vision_service.modules.food_analysis.providers.moge import load_moge_model
+from vision_service.modules.food_analysis.providers.sam2 import load_sam2_predictor
 from vision_service.config import (
     GROUNDING_DINO_MODEL_ID,
     MOGE_MODEL_ID,
@@ -57,6 +60,21 @@ _initialization_condition = threading.Condition(_state_lock)
 _initialization_state = ModelInitializationState.NOT_INITIALIZED
 _model_bundle: ModelBundle | None = None
 _selected_device: torch.device | None = None
+
+
+def _load_grounding_dino(device: torch.device) -> tuple[Any, Any]:
+    """Lifecycle adapter for the GroundingDINO provider."""
+    return load_grounding_dino(GROUNDING_DINO_MODEL_ID, device)
+
+
+def _load_sam2_predictor(device: torch.device) -> Any:
+    """Lifecycle adapter for the official Meta SAM2 provider."""
+    return load_sam2_predictor(SAM2_MODEL_ID, device)
+
+
+def _load_moge(device: torch.device) -> Any:
+    """Lifecycle adapter for the MoGe V2 provider."""
+    return load_moge_model(MOGE_MODEL_ID, device)
 
 
 def _resolve_device(device_setting: str | None = None) -> torch.device:
@@ -138,44 +156,6 @@ def _load_component(
         },
     )
     return component
-
-
-def _load_grounding_dino(device: torch.device) -> tuple[Any, Any]:
-    from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
-
-    processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
-    model = AutoModelForZeroShotObjectDetection.from_pretrained(
-        GROUNDING_DINO_MODEL_ID
-    )
-    model.to(device)
-    model.eval()
-    return processor, model
-
-
-def _load_sam2_predictor(device: torch.device) -> Any:
-    from sam2.sam2_image_predictor import SAM2ImagePredictor
-
-    # The device must be passed to SAM2's builder; its default is CUDA.
-    predictor = SAM2ImagePredictor.from_pretrained(
-        SAM2_MODEL_ID,
-        device=str(device),
-    )
-    sam_model = getattr(predictor, "model", None)
-    if sam_model is None:
-        raise RuntimeError("SAM2 predictor did not expose its underlying model.")
-
-    sam_model.to(device)
-    sam_model.eval()
-    return predictor
-
-
-def _load_moge(device: torch.device) -> Any:
-    from moge.model.v2 import MoGeModel
-
-    model = MoGeModel.from_pretrained(MOGE_MODEL_ID)
-    model.to(device)
-    model.eval()
-    return model
 
 
 def ensure_models_loaded() -> ModelBundle:
