@@ -1,5 +1,4 @@
 import logging
-import uuid
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -36,12 +35,21 @@ async def detect(
     scale_map: str | None = Form(None),
     x_api_token: str | None = Header(default=None, alias="x-api-token"),
 ) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None)
+
     try:
         check_auth(x_api_token)
     except VisionAuthenticationError as exc:
+        logger.warning(
+            "Vision request authentication failed",
+            extra={
+                "event": "vision_request_rejected",
+                "request_id": request_id,
+                "category": "authentication",
+                "status_code": 401,
+            },
+        )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
-
-    request_id = str(uuid.uuid4())
 
     try:
         form_data = await request.form()
@@ -67,6 +75,15 @@ async def detect(
             declared_media_type,
         )
     except VisionInputValidationError as exc:
+        logger.warning(
+            "Vision request input validation failed",
+            extra={
+                "event": "vision_request_rejected",
+                "request_id": request_id,
+                "category": "validation",
+                "status_code": exc.status_code,
+            },
+        )
         raise HTTPException(
             status_code=exc.status_code,
             detail=exc.detail,
@@ -81,20 +98,31 @@ async def detect(
             request_id=request_id,
         )
         return JSONResponse(content=response_data)
-    except HTTPException:
-        raise
     except ModelInitializationError as exc:
+        logger.error(
+            "Vision model initialization is unavailable",
+            extra={
+                "event": "vision_processing_failed",
+                "request_id": request_id,
+                "category": "model_initialization",
+                "exception_type": type(exc).__name__,
+                "status_code": 503,
+            },
+        )
         raise HTTPException(
             status_code=503,
             detail="Vision models are not ready.",
         ) from exc
     except InferenceStageError as exc:
-        logger.exception(
+        logger.error(
             "Vision inference stage failed",
             extra={
-                "event": "vision_inference_stage_failed",
+                "event": "vision_processing_failed",
                 "request_id": request_id,
+                "category": "inference",
                 "inference_stage": exc.stage,
+                "exception_type": type(exc).__name__,
+                "status_code": 500,
             },
         )
         raise HTTPException(
@@ -102,11 +130,14 @@ async def detect(
             detail="Vision inference could not be completed.",
         ) from exc
     except Exception as exc:
-        logger.exception(
+        logger.error(
             "Vision inference request failed",
             extra={
-                "event": "vision_inference_failed",
+                "event": "vision_processing_failed",
                 "request_id": request_id,
+                "category": "internal_error",
+                "exception_type": type(exc).__name__,
+                "status_code": 500,
             },
         )
         raise HTTPException(
