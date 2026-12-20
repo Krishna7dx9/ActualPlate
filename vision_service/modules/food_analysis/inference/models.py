@@ -101,7 +101,6 @@ def _resolve_device(device_setting: str | None = None) -> torch.device:
 
 def _load_component(
     model_name: str,
-    model_id: str,
     loader: Callable[[], Any],
 ) -> Any:
     """Load one model dependency and record its outcome and elapsed time."""
@@ -110,20 +109,21 @@ def _load_component(
         "Vision model loading started",
         extra={
             "event": "vision_model_load_started",
+            "category": "model_initialization",
             "model_name": model_name,
-            "model_id": model_id,
         },
     )
     try:
         component = loader()
-    except Exception:
-        logger.exception(
+    except Exception as exc:
+        logger.error(
             "Vision model loading failed",
             extra={
                 "event": "vision_model_load_failed",
+                "category": "model_initialization",
                 "model_name": model_name,
-                "model_id": model_id,
                 "duration_seconds": round(time.perf_counter() - started_at, 3),
+                "exception_type": type(exc).__name__,
             },
         )
         raise
@@ -132,8 +132,8 @@ def _load_component(
         "Vision model loading succeeded",
         extra={
             "event": "vision_model_load_succeeded",
+            "category": "model_initialization",
             "model_name": model_name,
-            "model_id": model_id,
             "duration_seconds": round(time.perf_counter() - started_at, 3),
         },
     )
@@ -216,7 +216,10 @@ def ensure_models_loaded() -> ModelBundle:
     started_at = time.perf_counter()
     logger.info(
         "Vision model bundle initialization started",
-        extra={"event": "vision_models_initialization_started"},
+        extra={
+            "event": "vision_models_initialization_started",
+            "category": "model_initialization",
+        },
     )
 
     try:
@@ -234,7 +237,6 @@ def ensure_models_loaded() -> ModelBundle:
 
         processor, grounding_dino = _load_component(
             "grounding_dino",
-            GROUNDING_DINO_MODEL_ID,
             lambda: _load_grounding_dino(device),
         )
         if processor is None or grounding_dino is None:
@@ -245,7 +247,6 @@ def ensure_models_loaded() -> ModelBundle:
 
         sam2_predictor = _load_component(
             "sam2",
-            SAM2_MODEL_ID,
             lambda: _load_sam2_predictor(device),
         )
         if sam2_predictor is None:
@@ -253,7 +254,6 @@ def ensure_models_loaded() -> ModelBundle:
 
         moge_model = _load_component(
             "moge",
-            MOGE_MODEL_ID,
             lambda: _load_moge(device),
         )
         if moge_model is None:
@@ -274,11 +274,13 @@ def ensure_models_loaded() -> ModelBundle:
             _initialization_state = ModelInitializationState.FAILED
             _initialization_condition.notify_all()
 
-        logger.exception(
+        logger.error(
             "Vision model bundle initialization failed",
             extra={
                 "event": "vision_models_initialization_failed",
+                "category": "model_initialization",
                 "duration_seconds": duration,
+                "exception_type": type(exc).__name__,
             },
         )
         raise ModelInitializationError(
@@ -295,6 +297,7 @@ def ensure_models_loaded() -> ModelBundle:
         "Vision model bundle initialization succeeded",
         extra={
             "event": "vision_models_initialization_succeeded",
+            "category": "model_initialization",
             "duration_seconds": round(time.perf_counter() - started_at, 3),
             "device": str(device),
             "model_names": ["grounding_dino", "sam2", "moge"],

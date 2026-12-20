@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from io import BytesIO
+import logging
+import time
+from collections.abc import Callable
 
 import numpy as np
 import torch
 from PIL import Image
 
-from vision_service.config import SHOW_VISUALIZATIONS
 from vision_service.modules.food_analysis.contracts import (
     is_finite_number,
     validate_inference_result,
@@ -33,11 +35,47 @@ from vision_service.modules.food_analysis.inference.types import (
     SegmentationBatch,
 )
 from vision_service.modules.food_analysis.types import FoodDetection, InferenceResult
-from vision_service.modules.food_analysis.visualization import (
-    visualize_boxes,
-    visualize_depth,
-    visualize_masks,
-)
+
+
+logger = logging.getLogger(__name__)
+
+
+def _run_timed_stage(stage_name: str, operation: Callable[[], object]):
+    """Execute and time one inference stage without logging user data."""
+    started_at = time.perf_counter()
+    logger.info(
+        "Vision inference stage started",
+        extra={
+            "event": "vision_inference_stage_started",
+            "category": "inference_stage",
+            "inference_stage": stage_name,
+        },
+    )
+    try:
+        result = operation()
+    except Exception as exc:
+        logger.error(
+            "Vision inference stage failed",
+            extra={
+                "event": "vision_inference_stage_failed",
+                "category": "inference_stage",
+                "inference_stage": stage_name,
+                "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
+                "exception_type": type(exc).__name__,
+            },
+        )
+        raise
+
+    logger.info(
+        "Vision inference stage completed",
+        extra={
+            "event": "vision_inference_stage_completed",
+            "category": "inference_stage",
+            "inference_stage": stage_name,
+            "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
+        },
+    )
+    return result
 
 
 def _validate_detection_batch(
@@ -163,26 +201,18 @@ def detect_and_measure(
         # The lifecycle manager publishes one complete, process-scoped bundle.
         model_bundle = ensure_models_loaded()
 
-        detections = run_detection(
-            image=image,
-            labels=labels,
-            processor=model_bundle.processor,
-            model=model_bundle.grounding_dino,
-            device=model_bundle.device,
-        )
-        _validate_detection_batch(detections, (image_height, image_width))
-
-        if SHOW_VISUALIZATIONS:
-            boxes = np.asarray(
-                [item.box for item in detections.detections],
-                dtype=np.float32,
-            ).reshape(-1, 4)
-            scores = np.asarray(
-                [item.score for item in detections.detections],
-                dtype=np.float32,
+        def detection_operation():
+            batch = run_detection(
+                image=image,
+                labels=labels,
+                processor=model_bundle.processor,
+                model=model_bundle.grounding_dino,
+                device=model_bundle.device,
             )
-            detected_labels = [item.label for item in detections.detections]
-            visualize_boxes(image_np, boxes, detected_labels, scores)
+            _validate_detection_batch(batch, (image_height, image_width))
+            return batch
+
+        detections = _run_timed_stage("detection", detection_operation)
 
         # A valid empty detection batch is a no-food outcome. SAM2 and MoGe-2
         # provide no useful per-food result in this case, so neither is run.
@@ -198,28 +228,27 @@ def detect_and_measure(
             validate_inference_result(result)
             return result
 
-        segmentations = run_segmentation(
-            image=image_np,
-            detections=detections,
-            predictor=model_bundle.sam2_predictor,
-        )
-        _validate_stage_pairing(detections, segmentations)
-
-        if SHOW_VISUALIZATIONS:
-            visualize_masks(
-                image_np,
-                [item.mask for item in segmentations.segmentations],
-                np.asarray([item.box for item in detections.detections]),
-                [item.label for item in detections.detections],
-                np.asarray([item.score for item in detections.detections]),
+        def segmentation_operation():
+            batch = run_segmentation(
+                image=image_np,
+                detections=detections,
+                predictor=model_bundle.sam2_predictor,
             )
+            _validate_stage_pairing(detections, batch)
+            return batch
 
-        depth_estimate = estimate_depth(
-            image=image_np,
-            model=model_bundle.moge_model,
-            device=model_bundle.device,
-        )
-        _validate_depth_estimate(depth_estimate, (image_height, image_width))
+        segmentations = _run_timed_stage("segmentation", segmentation_operation)
+
+        def depth_operation():
+            estimate = estimate_depth(
+                image=image_np,
+                model=model_bundle.moge_model,
+                device=model_bundle.device,
+            )
+            _validate_depth_estimate(estimate, (image_height, image_width))
+            return estimate
+
+        depth_estimate = _run_timed_stage("depth_estimation", depth_operation)
         depth_map = depth_estimate.depth_map
 
         foods: list[FoodDetection] = []
@@ -272,9 +301,6 @@ def detect_and_measure(
                 )
             )
             masks.append(mask)
-
-        if SHOW_VISUALIZATIONS:
-            visualize_depth(depth_map)
 
         result = InferenceResult(
             foods=foods,

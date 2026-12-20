@@ -51,11 +51,6 @@ MOGE_MODEL_ID = os.environ.get(
 # requests fail clearly when the requested accelerator is unavailable.
 VISION_DEVICE = os.environ.get("VISION_DEVICE", "auto")
 
-SHOW_VISUALIZATIONS = os.environ.get(
-    "SHOW_VISUALIZATIONS",
-    "false",
-).lower() == "true"
-
 BOX_THRESHOLD = _threshold_setting("BOX_THRESHOLD", 0.35)
 TEXT_THRESHOLD = _threshold_setting("TEXT_THRESHOLD", 0.25)
 

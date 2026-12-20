@@ -49,7 +49,7 @@ Supported multipart fields:
 - `scale_map`: optional JSON object keyed by food label.
 
 Unknown fields and repeated scalar fields are rejected. The legacy `focal_px`
-field and retired `debug` field are rejected as unsupported fields.
+field is rejected as an unsupported field.
 
 Each `scale_map` entry accepts only `diameter` and `thickness`. Supplied
 measurements must be positive finite numbers. Missing or explicit null
@@ -62,3 +62,8 @@ The response serialization formats, including the distinct normal and
 include_arrays=true payload contracts consumed by Backend, Web, and benchmark
 clients, are documented in
 [Vision Service serialization contract](vision-service-serialization.md).
+
+
+Application-wide request correlation, structured logs, event fields, and safe
+HTTP error behavior are described in
+[Vision Service observability](vision-service-observability.md).
