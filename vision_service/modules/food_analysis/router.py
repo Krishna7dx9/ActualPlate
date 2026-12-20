@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from vision_service.modules.food_analysis import service
 from vision_service.modules.food_analysis.auth import check_auth
+from vision_service.modules.food_analysis.inference.models import ModelInitializationError
 from vision_service.modules.food_analysis.validation import (
     SUPPORTED_MEDIA_TYPES,
     VisionInputValidationError,
@@ -69,6 +70,11 @@ async def detect(
         return JSONResponse(content=response_data)
     except HTTPException:
         raise
+    except ModelInitializationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Vision models are not ready.",
+        ) from exc
     except Exception as exc:
         logger.exception(
             "Vision inference request failed",
