@@ -137,7 +137,7 @@ def remote_predictor(item):
         endpoint = endpoint.rstrip("/") + "/detect"
 
     preds = predictions_from_endpoint(item, endpoint)
-    return preds.depth_map, None
+    return preds.depth_map
 
 
 PREDICTORS = {
@@ -177,7 +177,7 @@ def measure_item(item, predictor):
     if item.gt_depth_map is None:
         raise ValueError("item has no gt_depth_map")
 
-    pred, _ = predictor(item)
+    pred = predictor(item)
     gt = item.gt_depth_map
 
     if pred.shape != gt.shape:
