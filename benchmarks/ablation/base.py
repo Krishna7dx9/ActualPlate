@@ -53,7 +53,7 @@ class Item:
     Attributes:
         id: unique identifier, e.g. "Bagel/bagel_1"
         rgb_path: absolute path to the RGB image
-        focal_length_px: camera focal length in pixels
+        focal_length_px: independently supplied camera calibration, if available
         gt_volume_cm3: ground-truth volume from the dataset
         gt_weight_g: ground-truth weight, if available
         gt_depth_map: (H, W) float32 depth in meters, if available
@@ -62,7 +62,7 @@ class Item:
 
     id: str
     rgb_path: Path
-    focal_length_px: float
+    focal_length_px: float | None
     gt_volume_cm3: float
     gt_weight_g: float | None = None
     gt_depth_map: np.ndarray | None = None
