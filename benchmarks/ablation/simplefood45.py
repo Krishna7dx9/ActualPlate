@@ -90,7 +90,8 @@ class SimpleFood45Adapter(Adapter):
                 items.append(Item(
                     id=f"{label}/{image_path.stem}",
                     rgb_path=image_path,
-                    focal_length_px=2000.0,
+                    # No independently calibrated focal length is available.
+                    focal_length_px=None,
                     gt_volume_cm3=volume,
                     gt_weight_g=weight,
                     gt_depth_map=None,
