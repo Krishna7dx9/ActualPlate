@@ -14,7 +14,7 @@ estimate_volume_cm3:
 
     A  predicted depth    + predicted mask       (requires dataset focal calibration)
     B  GT depth            + SAM2 mask
-    C  Depth Pro depth     + GT mask
+    C  predicted depth    + GT mask
     D  GT depth            + GT mask             (residual test)
     E  GT depth            + GT mask, dilation=0
     F  GT depth scaled 0.9 + GT mask
