@@ -122,8 +122,8 @@ def estimate_depth(
             )
 
         # Invalid MoGe pixels are explicitly unknown. Do not invent a depth
-        # value for them; downstream volume logic already excludes non-finite
-        # depth values from its per-food statistics and integration.
+        # value for them; downstream volume logic rejects a food measurement
+        # when unknown depth overlaps its segmentation mask.
         depth_map = np.full(expected_shape, np.nan, dtype=np.float32)
         depth_map[valid_mask] = valid_depth
 
