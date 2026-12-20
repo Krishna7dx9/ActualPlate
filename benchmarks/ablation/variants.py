@@ -70,7 +70,6 @@ class Predictions:
     """
     depth_map: np.ndarray       # (H, W) float32, meters
     mask: np.ndarray            # (H, W) bool
-    focal_length_px: float | None
 
 
 # ---------------------------------------------------------------------
@@ -113,28 +112,28 @@ def _run(
 
 def variant_A(item: Item, pred: Predictions) -> float:
     """A: experimental predicted depth and mask with dataset calibration."""
-    return _run(pred.depth_map, pred.mask, pred.focal_length_px)
+    return _run(pred.depth_map, pred.mask, item.focal_length_px)
 
 
 def variant_B(item: Item, pred: Predictions) -> float:
     """B: GT depth + SAM2 mask."""
     if item.gt_depth_map is None:
         raise ValueError("B requires gt_depth_map")
-    return _run(item.gt_depth_map, pred.mask, pred.focal_length_px)
+    return _run(item.gt_depth_map, pred.mask, item.focal_length_px)
 
 
 def variant_C(item: Item, pred: Predictions) -> float:
     """C: experimental predicted depth + GT mask."""
     if item.gt_mask is None:
         raise ValueError("C requires gt_mask")
-    return _run(pred.depth_map, item.gt_mask, pred.focal_length_px)
+    return _run(pred.depth_map, item.gt_mask, item.focal_length_px)
 
 
 def variant_D(item: Item, pred: Predictions) -> float:
     """D: GT depth + GT mask. Residual test for formula chain."""
     if item.gt_depth_map is None or item.gt_mask is None:
         raise ValueError("D requires gt_depth_map and gt_mask")
-    return _run(item.gt_depth_map, item.gt_mask, pred.focal_length_px)
+    return _run(item.gt_depth_map, item.gt_mask, item.focal_length_px)
 
 
 def variant_E(item: Item, pred: Predictions) -> float:
