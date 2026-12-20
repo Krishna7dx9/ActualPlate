@@ -25,4 +25,4 @@ uvicorn
 nest-asyncio
 python-multipart
 requests
-git+https://github.com/microsoft/MoGe.git
+git+https://github.com/microsoft/MoGe.git@7ff472ddecc2f05fa2efc5396337b3e0de5f7247
