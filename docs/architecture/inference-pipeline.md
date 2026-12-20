@@ -51,11 +51,21 @@ inference result.
 ## MoGe-2 geometry contract
 
 The Vision Service uses the MoGe-2 V2 model configured by
-`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The former
+`MOGE_MODEL_ID` (default: `microsoft/moge-2-vitl-normal`). The supported
+installation path is `vision_service/requirements.txt` followed by
+`vision_service/requirements-moge.txt`; the latter installs the pinned V2
+source without the upstream package's unrelated MoGe V3/demo dependencies.
+The service uses `opencv-python-headless` only to avoid conflicting GUI and
+headless OpenCV wheels. `bootstrap.sh` runs `pip check` and the dependency
+import smoke test before launching the API. The smoke test does not download
+model weights or prove GPU inference. The former
 `Ruicheng/moge-2-vitl-normal` Hugging Face repository was migrated and its
 weights removed. The Hugging Face model card identifies the current weights
-as CC BY-NC-SA 4.0 (non-commercial use only); review that license before
-commercial deployment.
+as CC BY-NC-SA 4.0 (non-commercial use only). This checkpoint is therefore
+not cleared for commercial deployment. Do not deploy the default model for a
+commercial service unless the required rights are obtained or the model is
+replaced with weights whose license has been reviewed and approved. See
+`docs/operations/vision-model-release-gates.md`.
 
 Its `infer()` output depth map and validity mask use the
 input image's spatial dimensions. The depth map is metric depth in metres;
