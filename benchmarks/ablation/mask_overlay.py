@@ -35,11 +35,16 @@ def main():
            / "ordered_dataset" / "20230927_102352.jpg")
     print(f"  image: {jpg}")
 
+    api_token = os.environ.get("VISION_API_TOKEN", "").strip()
+    if not api_token:
+        raise ValueError("VISION_API_TOKEN is required for the Vision Service.")
+
     with open(jpg, "rb") as f:
         r = requests.post(
             url,
             files={"file": (jpg.name, f, "image/jpeg")},
             data={"labels": "bagel", "include_arrays": "true"},
+            headers={"x-api-token": api_token},
             timeout=300,
         )
     r.raise_for_status()
