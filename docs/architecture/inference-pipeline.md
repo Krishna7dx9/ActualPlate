@@ -18,8 +18,8 @@ stages.
 4. `inference/stages/segmentation.py` runs SAM2 and returns one
    source-image-sized boolean mask for each detection ID.
 5. `inference/stages/depth_estimation.py` runs MoGe-2 and returns a
-   positive finite depth map, resized to the source image dimensions, and a
-   validated focal length.
+   metric depth map with the exact source-image dimensions. MoGe's validity
+   mask is applied explicitly; unknown pixels remain `NaN`.
 6. The pipeline validates stage identity, count and dimensions, calculates
    per-food depth statistics, and assembles `InferenceResult`.
 7. `food_analysis/service.py` validates the result and builds the
@@ -34,7 +34,7 @@ The model-specific implementations live in:
 |---|---|---|
 | `inference/stages/detection.py` | RGB PIL image, labels, GroundingDINO processor/model, device | `DetectionBatch`: ordered IDs, labels, scores and image-space boxes |
 | `inference/stages/segmentation.py` | RGB uint8 image, `DetectionBatch`, SAM2 predictor | `SegmentationBatch`: same IDs and one non-empty boolean mask per detection |
-| `inference/stages/depth_estimation.py` | RGB uint8 image, MoGe-2 model, device, optional focal override | `DepthEstimate`: positive finite source-sized depth map and focal length |
+| `inference/stages/depth_estimation.py` | RGB uint8 image, MoGe-2 model, device | `DepthEstimate`: source-sized metric depth map; invalid pixels are `NaN` |
 
 The stage data structures are declared in
 `inference/types.py`. `pipeline.py` is responsible for stage order,
@@ -48,13 +48,40 @@ once with nearest-neighbour interpolation to the source image dimensions. The
 same mask instance is used for depth statistics, encoding and the returned
 inference result.
 
+## MoGe-2 geometry contract
+
+The Vision Service uses the MoGe-2 V2 model configured by
+`MOGE_MODEL_ID`. Its `infer()` output depth map and validity mask use the
+input image's spatial dimensions. The depth map is metric depth in metres;
+the model also returns normalized camera intrinsics, but the production
+application does not consume or convert those intrinsics.
+
+The stage calls `infer(..., apply_mask=False)` and applies the model's
+validity mask itself. Pixels marked invalid are represented as `NaN`, not
+as fabricated depth values. Valid pixels must contain positive finite depth.
+The pipeline and result contract require the depth map to match the original
+RGB image dimensions; unexpected dimensions are rejected rather than silently
+resized.
+
+Focal length is deliberately absent from the production inference contract.
+The active volume calculation uses measured food diameter, thickness, depth
+and segmentation masks; it does not use camera focal length. MoGe's inferred
+intrinsics are not treated as a calibrated camera measurement. The API no
+longer accepts `focal_px` or returns `focal_length_px`.
+
+Experimental volume/geometry benchmarks remain separate from production.
+They must use independently supplied dataset calibration or an explicit
+calibration input. A missing calibration makes those experimental variants
+not runnable; the benchmark does not substitute a guessed value.
+
+Reference: [Microsoft MoGe V2 inference contract](https://github.com/microsoft/MoGe/blob/main/moge/model/v2.py).
+
 ## Empty detection outcome
 
 An empty, structurally valid GroundingDINO result means no food was detected.
 It is not treated as a model failure. SAM2 segmentation and MoGe-2 depth
 estimation are skipped. The API keeps its existing response keys; depth fields
-are explicitly `null` because no depth model ran. No depth map or focal
-length is fabricated.
+are explicitly `null` because no depth model ran. No depth map is fabricated.
 
 ## Concurrency and model state
 
