@@ -457,6 +457,57 @@ def test_pipeline_executes_model_stages_in_order_and_returns_the_same_resized_ma
     assert result.foods[0].mask_pixels == int(mask.sum())
 
 
+def test_pipeline_preserves_food_when_its_mask_has_no_valid_depth(monkeypatch):
+    image_bytes = make_image_bytes()
+    mask = np.zeros((16, 16), dtype=bool)
+    mask[2:10, 3:11] = True
+    depth_map = np.ones((16, 16), dtype=np.float32)
+    depth_map[mask] = np.nan
+
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_models_loaded",
+        lambda: SimpleNamespace(
+            processor=object(),
+            grounding_dino=object(),
+            sam2_predictor=object(),
+            moge_model=object(),
+            device=torch.device("cpu"),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_detection",
+        lambda **_kwargs: make_detection_batch(),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "run_segmentation",
+        lambda **_kwargs: SegmentationBatch(
+            image_shape=(16, 16),
+            segmentations=(Segmentation(detection_id=0, mask=mask),),
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "estimate_depth",
+        lambda **_kwargs: DepthEstimate(depth_map=depth_map),
+    )
+
+    result = pipeline.detect_and_measure(image_bytes, ["rice"])
+
+    assert len(result.foods) == 1
+    assert result.foods[0].label == "food-0"
+    assert result.foods[0].depth_m == {
+        "min": None,
+        "median": None,
+        "max": None,
+    }
+    assert result.masks[0] is mask
+    assert np.isnan(result.depth_map[mask]).all()
+    assert np.isfinite(result.depth_map[~mask]).all()
+
+
 def test_pipeline_skips_segmentation_and_depth_for_valid_no_detection(monkeypatch):
     monkeypatch.setattr(
         pipeline,
