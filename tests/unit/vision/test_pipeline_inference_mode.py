@@ -47,13 +47,15 @@ def test_inference_pipeline_runs_model_operations_without_grad_tracking(monkeypa
             return np.ones((1, 16, 16), dtype=bool), None, None
 
     class FakeMoGeModel:
-        def infer(self, image_tensor):
+        def infer(self, image_tensor, **kwargs):
             inference_states.append(torch.is_inference_mode_enabled())
+            assert kwargs == {"apply_mask": False}
             intrinsics = torch.tensor(
                 [[[800.0, 0.0, 0.0], [0.0, 800.0, 0.0], [0.0, 0.0, 1.0]]]
             )
             return {
                 "depth": torch.ones((1, 16, 16)),
+                "mask": torch.ones((1, 16, 16), dtype=torch.bool),
                 "intrinsics": intrinsics,
             }
 
