@@ -12,14 +12,11 @@ Runs the full detection pipeline on a single image:
 Returns an InferenceResult: a dataclass that separates JSON-safe
 data from the internal arrays required by the volume engine.
 
-No HTTP, no FastAPI, no request handling. That is api.py's job.
+No HTTP or response construction. The food-analysis service owns the application use case.
 """
 
 from __future__ import annotations
 
-import base64
-import os
-from dataclasses import dataclass, field
 from io import BytesIO
 
 import cv2
@@ -27,159 +24,21 @@ import numpy as np
 import torch
 from PIL import Image
 
-from vision_service.inference.models import (
+from vision_service.config import BOX_THRESHOLD, SHOW_VISUALIZATIONS, TEXT_THRESHOLD
+from vision_service.modules.food_analysis.serialization import encode_mask_png
+from vision_service.modules.food_analysis.types import FoodDetection, InferenceResult
+from vision_service.modules.food_analysis.visualization import (
+    visualize_boxes,
+    visualize_masks,
+    visualize_depth,
+)
+
+from vision_service.modules.food_analysis.inference.models import (
     DEVICE,
     get_moge,
     get_grounding_dino,
     get_sam2_predictor,
 )
-
-
-SHOW_VISUALIZATIONS = (
-    os.environ.get("SHOW_VISUALIZATIONS", "false").lower() == "true"
-)
-
-BOX_THRESHOLD = float(os.environ.get("BOX_THRESHOLD", "0.35"))
-TEXT_THRESHOLD = float(os.environ.get("TEXT_THRESHOLD", "0.25"))
-
-
-@dataclass
-class FoodDetection:
-    """
-    One detected food item.
-
-    Every field here is JSON-safe. numpy types must be cast to Python
-    scalars before being assigned.
-    """
-
-    label: str
-    score: float
-    mask_pixels: int
-    depth_m: dict  # {"min": float | None, "median": ..., "max": ...}
-    bbox: list[float] | None = None
-    mask_b64: str | None = None
-
-
-@dataclass
-class InferenceResult:
-    """
-    Result of one inference call.
-
-    json_fields() returns the subset that is safe to serialize.
-    depth_map and masks are used by the volume engine and never
-    serialized by this module.
-    """
-
-    foods: list[FoodDetection]
-    image_width: int
-    image_height: int
-    focal_length_px: float
-    depth_unit: str
-
-    depth_map: np.ndarray = field(repr=False)
-    masks: list[np.ndarray] = field(repr=False)
-
-    def json_fields(self) -> dict:
-        return {
-            "foods": [
-                {
-                    "label": f.label,
-                    "score": f.score,
-                    "mask_pixels": f.mask_pixels,
-                    "depth_m": f.depth_m,
-                    "bbox": f.bbox,
-                    "mask_b64": f.mask_b64,
-                }
-                for f in self.foods
-            ],
-            "image_width": self.image_width,
-            "image_height": self.image_height,
-            "focal_length_px": self.focal_length_px,
-            "depth_unit": self.depth_unit,
-        }
-
-
-def _encode_mask_png(mask: np.ndarray) -> str:
-    """Encode a segmentation mask and reject incomplete OpenCV output."""
-    mask_uint8 = (mask * 255).astype(np.uint8)
-    encoded, mask_buffer = cv2.imencode(".png", mask_uint8)
-    if (
-        not encoded
-        or not isinstance(mask_buffer, np.ndarray)
-        or mask_buffer.size == 0
-    ):
-        raise RuntimeError("Unable to encode segmentation mask.")
-
-    return base64.b64encode(mask_buffer).decode("utf-8")
-
-
-def _visualize_boxes(image_np, boxes, labels, scores) -> None:
-    import matplotlib.pyplot as plt
-    import matplotlib.patches as patches
-
-    fig, ax = plt.subplots(figsize=(8, 8))
-    ax.imshow(image_np)
-
-    for box, label, score in zip(boxes, labels, scores):
-        x1, y1, x2, y2 = box
-        ax.add_patch(
-            patches.Rectangle(
-                (x1, y1),
-                x2 - x1,
-                y2 - y1,
-                linewidth=2,
-                edgecolor="red",
-                facecolor="none",
-            )
-        )
-        ax.text(
-            x1,
-            max(y1 - 8, 5),
-            f"{label} {score:.2f}",
-            color="red",
-            bbox={"facecolor": "white", "alpha": 0.8},
-        )
-
-    ax.axis("off")
-    plt.show()
-
-
-def _visualize_masks(image_np, masks, boxes, labels, scores) -> None:
-    import matplotlib.pyplot as plt
-    import matplotlib.patches as patches
-
-    for mask, box, label, score in zip(masks, boxes, labels, scores):
-        fig, ax = plt.subplots(figsize=(7, 7))
-        ax.imshow(image_np)
-        ax.imshow(
-            np.ma.masked_where(~mask, mask),
-            alpha=0.6,
-        )
-        x1, y1, x2, y2 = box
-        ax.add_patch(
-            patches.Rectangle(
-                (x1, y1),
-                x2 - x1,
-                y2 - y1,
-                linewidth=2,
-                edgecolor="red",
-                facecolor="none",
-            )
-        )
-        ax.set_title(f"{label} ({score:.2f})")
-        ax.axis("off")
-        plt.show()
-
-
-def _visualize_depth(depth_map) -> None:
-    import matplotlib.pyplot as plt
-
-    plt.figure(figsize=(8, 8))
-    plt.imshow(depth_map, cmap="inferno")
-    plt.colorbar(label="Depth (meters)")
-    plt.title("MoGe-2 Depth")
-    plt.axis("off")
-    plt.show()
 
 
 def detect_and_measure(
@@ -229,7 +88,7 @@ def detect_and_measure(
     detected_labels = detections["text_labels"]
 
     if SHOW_VISUALIZATIONS:
-        _visualize_boxes(image_np, boxes, detected_labels, scores)
+        visualize_boxes(image_np, boxes, detected_labels, scores)
 
     # --- SAM2: image + boxes -> masks.
     sam2_predictor.set_image(image_np)
@@ -243,7 +102,7 @@ def detect_and_measure(
         masks.append(np.asarray(mask_result[0], dtype=bool))
 
     if SHOW_VISUALIZATIONS:
-        _visualize_masks(image_np, masks, boxes, detected_labels, scores)
+        visualize_masks(image_np, masks, boxes, detected_labels, scores)
 
     # --- MoGe-2: image -> metric depth map + focal length.
     # Convert image to tensor (BGR -> RGB is already done, just normalize and reshape)
@@ -271,7 +130,7 @@ def detect_and_measure(
         )
 
     if SHOW_VISUALIZATIONS:
-        _visualize_depth(depth_map)
+        visualize_depth(depth_map)
 
     # --- Per-food aggregation: depth stats inside each mask.
     foods: list[FoodDetection] = []
@@ -294,7 +153,7 @@ def detect_and_measure(
         }
 
         # A failed mask encoding invalidates the worker's required mask payload.
-        mask_b64 = _encode_mask_png(mask)
+        mask_b64 = encode_mask_png(mask)
 
         foods.append(
             FoodDetection(

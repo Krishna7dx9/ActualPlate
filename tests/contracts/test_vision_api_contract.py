@@ -11,7 +11,7 @@ from PIL import Image
 # Set the token before importing the app to pass startup validation
 os.environ["VISION_API_TOKEN"] = "test-token"
 
-from vision_service.api import app
+from vision_service.main import app
 
 client = TestClient(app)
 
@@ -22,7 +22,7 @@ def make_valid_jpeg() -> bytes:
     return buffer.getvalue()
 
 
-@patch("vision_service.api.detect_and_measure")
+@patch("vision_service.modules.food_analysis.service.detect_and_measure")
 def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     """
     CONTRACT TEST: Simulates the exact payload sent by VisionServiceClient
@@ -42,7 +42,7 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     event_loop_threads = []
     inference_threads = []
     real_run_in_threadpool = __import__(
-        "vision_service.api",
+        "starlette.concurrency",
         fromlist=["run_in_threadpool"],
     ).run_in_threadpool
 
@@ -73,7 +73,10 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     headers = {"x-api-token": "test-token"}
 
     # 3. Act
-    with patch("vision_service.api.run_in_threadpool", side_effect=track_threadpool_call):
+    with patch(
+        "vision_service.modules.food_analysis.service.run_in_threadpool",
+        side_effect=track_threadpool_call,
+    ):
         response = client.post("/detect", data=payload_data, files=files, headers=headers)
 
     # 4. Assert
@@ -88,7 +91,7 @@ def test_vision_api_accepts_backend_payload(mock_detect_and_measure):
     assert event_loop_threads
     assert inference_threads[0] not in event_loop_threads
 
-@patch("vision_service.api.detect_and_measure")
+@patch("vision_service.modules.food_analysis.service.detect_and_measure")
 def test_vision_api_rejects_invalid_scale_map_json(mock_detect_and_measure):
     """
     CONTRACT TEST: Ensures the API gracefully handles malformed JSON strings
@@ -136,7 +139,7 @@ def test_vision_api_rejects_invalid_image_payloads(
     media_type,
     expected_status,
 ):
-    with patch("vision_service.api.detect_and_measure") as mock_detect_and_measure:
+    with patch("vision_service.modules.food_analysis.service.detect_and_measure") as mock_detect_and_measure:
         response = client.post(
             "/detect",
             files={"file": (filename, content, media_type)},

@@ -10,8 +10,8 @@ from PIL import Image
 # We must set the token before importing the app
 os.environ["VISION_API_TOKEN"] = "test-token"
 
-from vision_service.api import app
-from vision_service.inference.pipeline import InferenceResult, FoodDetection
+from vision_service.main import app
+from vision_service.modules.food_analysis.types import InferenceResult, FoodDetection
 
 client = TestClient(app)
 
@@ -57,7 +57,7 @@ def mock_inference_result():
         masks=[mask1, mask2]
     )
 
-@patch("vision_service.api.detect_and_measure")
+@patch("vision_service.modules.food_analysis.service.detect_and_measure")
 def test_api_applies_per_food_scale_map(mock_detect_and_measure, mock_inference_result):
     """Test that the API correctly parses scale_map and applies correct dimensions."""
     mock_detect_and_measure.return_value = mock_inference_result
@@ -136,49 +136,49 @@ def test_api_rejects_invalid_scale_map_values(scale_map):
 
 
 def test_api_marks_zero_volume_unreliable_instead_of_valid(mock_inference_result):
-    from vision_service.api import _build_detection_response
+    from vision_service.modules.food_analysis.service import build_detection_response
 
     # A constant depth map produces zero normalized height and therefore zero volume.
     mock_inference_result.depth_map[:] = 1.0
     scale_map = {"burger": {"thickness": 5.0, "diameter": 10.0}}
 
-    response = _build_detection_response(
+    response = build_detection_response(
         mock_inference_result,
         scale_map,
         False,
         "test-request",
     )
-    food = json.loads(response.body)["foods"][0]
+    food = response["foods"][0]
 
     assert food["volume_cm3"] is None
     assert food["volume_status"] == "unreliable"
 
 
 def test_api_marks_missing_scale_unreliable_without_defaulting(mock_inference_result):
-    from vision_service.api import _build_detection_response
+    from vision_service.modules.food_analysis.service import build_detection_response
 
-    response = _build_detection_response(
+    response = build_detection_response(
         mock_inference_result,
         {},
         False,
         "test-request",
     )
-    food = json.loads(response.body)["foods"][0]
+    food = response["foods"][0]
 
     assert food["volume_cm3"] is None
     assert food["volume_status"] == "unreliable"
 
 
 def test_api_keeps_gemma_scale_in_volume_calculation(mock_inference_result):
-    from vision_service.api import _build_detection_response
+    from vision_service.modules.food_analysis.service import build_detection_response
 
-    response = _build_detection_response(
+    response = build_detection_response(
         mock_inference_result,
         {"burger": {"thickness": 5.0, "diameter": 10.0}},
         False,
         "test-request",
     )
-    food = json.loads(response.body)["foods"][0]
+    food = response["foods"][0]
 
     assert food["volume_status"] == "valid"
     assert food["volume_cm3"] > 0
@@ -199,14 +199,14 @@ def test_api_rejects_failed_or_empty_depth_preview_encoding(
     mock_inference_result,
     encode_result,
 ):
-    from vision_service.api import _build_detection_response
+    from vision_service.modules.food_analysis.service import build_detection_response
 
     with patch(
-        "vision_service.api.cv2.imencode",
+        "vision_service.modules.food_analysis.serialization.cv2.imencode",
         return_value=encode_result,
     ):
         with pytest.raises(RuntimeError, match="Unable to encode depth preview"):
-            _build_detection_response(
+            build_detection_response(
                 mock_inference_result,
                 {},
                 False,

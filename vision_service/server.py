@@ -1,7 +1,7 @@
 """
 Runtime entrypoint for the ActualPlate vision inference service.
 
-Starts uvicorn serving vision_service.api:app, optionally
+Starts uvicorn serving vision_service.main:app, optionally
 exposing it via a Cloudflare quick tunnel.
 
 Two deployment modes:
@@ -10,7 +10,7 @@ Two deployment modes:
     launch(tunnel=True)     uvicorn + Cloudflare quick tunnel.
                             Use on Colab, which has no public IP.
 
-The tunnel is a transport detail. The app itself (api.py) is unchanged
+The tunnel is a transport detail. The FastAPI application remains in main.py
 by the choice of mode.
 """
 
@@ -131,7 +131,7 @@ def _start_uvicorn_thread() -> threading.Thread:
 
     def run() -> None:
         uvicorn.run(
-            "vision_service.api:app",
+            "vision_service.main:app",
             host=HOST,
             port=PORT,
             log_level="info",
