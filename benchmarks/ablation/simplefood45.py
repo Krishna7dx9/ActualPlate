@@ -1,5 +1,5 @@
 """
-SimpleFood45 adapter.
+SimpleFood45 dataset adapter for standalone metadata diagnostics.
 
 Real phone photos of 45 food classes, with ground-truth weight,
 volume, and energy in labels.csv.
@@ -92,7 +92,6 @@ class SimpleFood45Adapter(Adapter):
                     id=f"{label}/{image_path.stem}",
                     rgb_path=image_path,
                     # No independently calibrated focal length is available.
-                    focal_length_px=None,
                     gt_volume_cm3=volume,
                     gt_weight_g=weight,
                     gt_depth_map=None,
