@@ -1,3 +1,4 @@
+import math
 import os
 
 
@@ -11,6 +12,19 @@ def _positive_int_setting(name: str, default: int) -> int:
 
     if value <= 0:
         raise ValueError(f"{name} must be a positive integer.")
+    return value
+
+
+def _threshold_setting(name: str, default: float) -> float:
+    """Read a finite model confidence threshold in the inclusive [0, 1] range."""
+    raw_value = os.environ.get(name, str(default))
+    try:
+        value = float(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a finite number between 0 and 1.") from exc
+
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(f"{name} must be a finite number between 0 and 1.")
     return value
 
 
@@ -42,8 +56,15 @@ SHOW_VISUALIZATIONS = os.environ.get(
     "false",
 ).lower() == "true"
 
-BOX_THRESHOLD = float(os.environ.get("BOX_THRESHOLD", "0.35"))
-TEXT_THRESHOLD = float(os.environ.get("TEXT_THRESHOLD", "0.25"))
+BOX_THRESHOLD = _threshold_setting("BOX_THRESHOLD", 0.35)
+TEXT_THRESHOLD = _threshold_setting("TEXT_THRESHOLD", 0.25)
+
+# This is a per-process limit. Use one worker process per GPU unless the
+# deployment has an explicitly tested multi-process GPU allocation policy.
+VISION_MAX_CONCURRENT_INFERENCES = _positive_int_setting(
+    "VISION_MAX_CONCURRENT_INFERENCES",
+    1,
+)
 
 VISION_API_TITLE = "ActualPlate Vision API"
 VISION_API_VERSION = "1.0.0"
