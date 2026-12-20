@@ -16,7 +16,15 @@ import requests
 from PIL import Image
 
 from benchmarks.ablation.base import Item
-from benchmarks.ablation.variants import Predictions
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Predictions:
+    """Depth map and food mask returned by the Vision Service."""
+
+    depth_map: np.ndarray
+    mask: np.ndarray
 
 
 def _decode_npz(b64: str) -> np.ndarray:
