@@ -41,6 +41,7 @@ main{max-width:1180px;margin:0 auto;padding:12px 24px 64px;display:grid;gap:48px
 
 .v{display:none}
 [data-state=idle] .v-idle,[data-state=busy] .v-busy,[data-state=done] .v-done{display:block}
+[data-state=empty] .v-empty{display:block}
 
 h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.4rem,5.2vw,3.9rem);line-height:1.04;letter-spacing:-.025em;max-width:11ch}
 .lede{color:var(--mute);margin-top:18px;max-width:40ch;font-size:1.02rem}
@@ -98,13 +99,16 @@ h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.4rem,5.2vw,3.9rem)
 .btn{margin-top:32px;border:1px solid var(--line);background:rgba(243,239,230,.06);border-radius:14px;padding:13px 22px;font-weight:600;transition:.2s}
 .btn:hover{background:var(--ink);color:#0a1a1f}
 
+.empty-state{margin-top:28px;border:1px solid rgba(244,185,66,.28);background:rgba(244,185,66,.06);border-radius:16px;padding:20px}
+.empty-state h2{font-family:var(--serif);font-weight:500;font-size:1.7rem;margin-bottom:6px}
+.empty-state p{color:var(--mute);font-size:.95rem}
 .err{display:none;margin-top:24px;border:1px solid rgba(239,106,76,.4);background:rgba(239,106,76,.08);border-radius:14px;padding:16px 18px}
 .err.show{display:block}
 .err p{color:#f5b4a5;font-size:.92rem;margin-bottom:12px}
 
 /* pipeline */
 .pipeline{border:1px solid var(--line);background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:26px;padding:26px 26px 14px;opacity:.55;transition:opacity .4s}
-[data-state=busy] .pipeline,[data-state=done] .pipeline{opacity:1}
+[data-state=busy] .pipeline,[data-state=done] .pipeline,[data-state=empty] .pipeline{opacity:1}
 .ph{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:22px}
 .ph h3{font-family:var(--serif);font-weight:500;font-size:1.3rem}
 .ph span{color:var(--mute);font-size:.85rem;font-variant-numeric:tabular-nums}
@@ -121,6 +125,8 @@ h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.4rem,5.2vw,3.9rem)
 .step.done .ck{display:block}
 .st{font-weight:600;font-size:.98rem;color:var(--mute);transition:color .3s}
 .step.active .st,.step.done .st{color:var(--ink)}
+.step.failed .node{border-color:var(--chili);color:var(--chili)}
+.step.failed .st,.step.failed .msg{color:#f5b4a5}
 .model{font-size:.78rem;color:var(--mute);margin-left:8px;font-weight:400}
 .msg{font-size:.85rem;color:var(--mute);margin-top:2px}
 .step img{display:none;width:100%;height:auto;max-height:350px;object-fit:contain;border-radius:14px;margin-top:12px;border:1px solid var(--line);background:rgba(0,0,0,0.2)}
@@ -218,6 +224,12 @@ body{-webkit-tap-highlight-color:transparent;overflow-x:hidden}
       <button class="btn" style="margin:0" onclick="resetUI()">Try another photo</button>
     </div>
 
+    <div class="empty-state v v-empty" id="emptyState" role="status">
+      <h2 id="emptyTitle">No food detected</h2>
+      <p id="emptyMessage">Try another photo with the food clearly visible.</p>
+      <button class="btn" onclick="resetUI()">Scan another meal</button>
+    </div>
+
     <div class="result v v-done" id="result">
       <div class="chips" id="chips"></div>
       <h2 id="foodName">Banana</h2>
@@ -258,12 +270,19 @@ body{-webkit-tap-highlight-color:transparent;overflow-x:hidden}
 
 <footer class="foot">Estimates from a single photo, so treat them as a close guide, not a lab measurement.<br>Built with Gemma, Grounding DINO, SAM2, MoGe-2 and FatSecret.</footer>
 
-<script>
+<script type="module">
+import {
+  applySseEvent,
+  createSseLifecycleState,
+  finishSseLifecycle,
+} from "./sse-lifecycle.js";
+
 const API_URL = "https://api.actualplate.tech/upload-image-stream";
 const STEPS = ['gemma','dino','sam2','depth','volume','nutrition'];
 const $ = id => document.getElementById(id);
 const num = v => Number(v) || 0;
 let foods = [], doneSet = new Set(), photoURL = null, raf = null;
+let lifecycleState = createSseLifecycleState();
 
 const setState = s => $('stage').dataset.state = s;
 
@@ -284,6 +303,9 @@ function resetUI() {
   setState('idle');
   $('err').classList.remove('show');
   doneSet.clear(); foods = [];
+  lifecycleState = createSseLifecycleState();
+  $('emptyTitle').textContent = '';
+  $('emptyMessage').textContent = '';
   $('progress').textContent = '0 of 6 complete';
   STEPS.forEach(s => {
     $('step-' + s).className = 'step';
@@ -302,8 +324,11 @@ function resetUI() {
   $('jsonOutput').textContent = '// Waiting for a scan';
 }
 
+window.resetUI = resetUI;
+
 async function handleUpload(file) {
   if (!file) return;
+  lifecycleState = createSseLifecycleState();
   photoURL = URL.createObjectURL(file);
   const img = document.createElement('img');
   img.src = photoURL; img.alt = 'Your meal';
@@ -316,46 +341,146 @@ async function handleUpload(file) {
 
   const formData = new FormData();
   formData.append('file', file);
+  let timer;
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 150000);
+    timer = setTimeout(() => ctrl.abort(), 150000);
     const response = await fetch(API_URL, { method: 'POST', body: formData, signal: ctrl.signal });
     if (!response.ok) throw new Error('Server error ' + response.status);
+    if (!response.body) throw new Error('The server did not return a response stream.');
+
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n\r?\n/);
-      buffer = lines.pop();
-      for (const line of lines) {
-        if (line.startsWith('data: ')) updateStep(JSON.parse(line.substring(6)));
+      const events = buffer.split(/\\r?\\n\\r?\\n/);
+      buffer = events.pop();
+
+      for (const rawEvent of events) {
+        if (!rawEvent.startsWith('data: ')) continue;
+        consumeSseEvent(JSON.parse(rawEvent.substring(6)));
       }
     }
-    clearTimeout(timer);
-    if (buffer.startsWith('data: ')) { try { updateStep(JSON.parse(buffer.substring(6))); } catch (_) {} }
-    $('statusCode').textContent = '200 OK';
-    if ($('stage').dataset.state === 'busy') throw new Error('The analysis finished without a result.');
+
+    buffer += decoder.decode();
+    if (buffer.startsWith('data: ')) {
+      consumeSseEvent(JSON.parse(buffer.substring(6)));
+    }
+
+    lifecycleState = finishSseLifecycle(lifecycleState);
+    renderTerminalOutcome();
+    if (lifecycleState.outcome !== 'error') {
+      $('statusCode').textContent = lifecycleState.outcome === 'no_food'
+        ? '200 OK — No food detected'
+        : '200 OK';
+    }
   } catch (error) {
-    $('jsonOutput').textContent = 'Error: ' + error.message;
-    $('statusCode').textContent = 'Failed';
-    $('errMsg').textContent = 'We couldn’t analyze that photo. Check your connection and try again. (' + (error.name === 'AbortError' ? 'The request timed out' : error.message) + ')';
-    $('err').classList.add('show');
-    setState('error');
+    if (!lifecycleState.terminal) {
+      const isTimeout = error.name === 'AbortError';
+      const streamError = {
+        stage: lifecycleState.activeStage || 'stream',
+        code: isTimeout ? 'request_timeout' : 'stream_transport_failed',
+        message: isTimeout
+          ? 'The request timed out. Please try again.'
+          : 'The connection failed before analysis completed. Please try again.',
+      };
+      showStreamError(streamError);
+      $('jsonOutput').textContent = JSON.stringify({
+        outcome: 'error',
+        stage: streamError.stage,
+        code: streamError.code,
+      }, null, 2);
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function consumeSseEvent(data) {
+  const nextState = applySseEvent(lifecycleState, data);
+  lifecycleState = nextState;
+
+  if (lifecycleState.terminal) {
+    renderTerminalOutcome();
+    return;
+  }
+
+  updateStep(data);
+}
+
+function showStreamError(error) {
+  $('statusCode').textContent = 'Failed';
+  $('errMsg').textContent = error.stage
+    ? error.message + ' (Stage: ' + error.stage + ')'
+    : error.message;
+  $('err').classList.add('show');
+  setState('error');
+}
+
+function renderTerminalOutcome() {
+  if (!lifecycleState.terminal) return;
+
+  if (lifecycleState.outcome === 'error') {
+    const error = lifecycleState.error || {
+      stage: 'stream',
+      message: 'The analysis could not be completed. Please try again.',
+    };
+    const failedCard = $('step-' + error.stage);
+    if (failedCard) {
+      failedCard.classList.remove('active');
+      failedCard.classList.add('failed');
+      $('msg-' + error.stage).textContent = error.message;
+    }
+    showStreamError(error);
+    return;
+  }
+
+  $('err').classList.remove('show');
+  if (lifecycleState.outcome === 'no_food') {
+    $('emptyTitle').textContent = 'No food detected';
+    $('emptyMessage').textContent = 'Try another photo with the food clearly visible.';
+    $('statusCode').textContent = '200 OK — No food detected';
+    $('jsonOutput').textContent = JSON.stringify({
+      outcome: 'no_food',
+      message: 'No food was detected in this image.',
+    }, null, 2);
+    setState('empty');
+    return;
+  }
+
+  const finalPayload = lifecycleState.final;
+  $('jsonOutput').textContent = JSON.stringify(finalPayload, null, 2);
+  const nutritionFoods = finalPayload.foods;
+
+  if (!nutritionFoods.length) {
+    $('emptyTitle').textContent = 'Nutrition data unavailable';
+    $('emptyMessage').textContent =
+      'The analysis completed, but no matching nutrition data was returned for the detected food.';
+    setState('empty');
+    return;
+  }
+
+  foods = nutritionFoods;
+  buildChips();
+  if (foods.length > 1) {
+    $('chips').firstElementChild?.setAttribute('aria-pressed', 'true');
+    showTotal();
+  } else {
+    showFood(0);
+  }
+  setState('done');
+
+  if (innerWidth < 980) {
+    setTimeout(() => $('plate').scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   }
 }
 
 function updateStep(data) {
-  if (data.step === 'error') {
-    $('jsonOutput').textContent = 'Error: ' + data.message;
-    $('errMsg').textContent = data.message || 'The analysis failed.';
-    $('err').classList.add('show');
-    setState('error');
-    return;
-  }
   const id = data.step, card = $('step-' + id);
   if (card) {
     if (data.status === 'running') card.classList.add('active');
@@ -364,13 +489,17 @@ function updateStep(data) {
       doneSet.add(id);
       $('progress').textContent = doneSet.size + ' of 6 complete';
     }
-    $('msg-' + id).textContent = data.message;
+    $('msg-' + id).textContent = data.message || '';
     if (data.message) $('liveMsg').textContent = data.message;
     $('liveBar').style.width = Math.max(4, (doneSet.size + (data.status === 'running' ? .4 : 0)) / 6 * 100) + '%';
   }
   if (data.image) {
     const img = $('img-' + id);
-    if (img) { img.src = 'data:image/png;base64,' + data.image; img.classList.add('show'); }
+    if (img) {
+      const mediaType = id === 'depth' ? 'image/png' : 'image/jpeg';
+      img.src = 'data:' + mediaType + ';base64,' + data.image;
+      img.classList.add('show');
+    }
   }
   if (data.data && id === 'gemma') {
     const pre = $('data-gemma');
@@ -379,19 +508,6 @@ function updateStep(data) {
   }
   if (data.final) {
     $('jsonOutput').textContent = JSON.stringify(data.final, null, 2);
-    if (data.final.foods && data.final.foods.length) {
-      foods = data.final.foods;
-      buildChips();
-      setState('done');
-      
-      if (foods.length > 1) {
-        showTotal();
-      } else {
-        showFood(0);
-      }
-      
-      if (innerWidth < 980) setTimeout(() => $('plate').scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
-    }
   }
 }
 
