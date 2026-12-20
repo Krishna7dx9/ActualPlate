@@ -6,7 +6,10 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from vision_service.modules.food_analysis import service
-from vision_service.modules.food_analysis.auth import check_auth
+from vision_service.modules.food_analysis.auth import (
+    VisionAuthenticationError,
+    check_auth,
+)
 from vision_service.modules.food_analysis.inference.models import ModelInitializationError
 from vision_service.modules.food_analysis.validation import (
     SUPPORTED_MEDIA_TYPES,
@@ -29,9 +32,13 @@ async def detect(
     debug: bool = Form(False),
     focal_px: float | None = Form(None),
     scale_map: str | None = Form(None),
-    x_api_token: str | None = Header(default=None),
+    x_api_token: str | None = Header(default=None, alias="x-api-token"),
 ) -> JSONResponse:
-    check_auth(x_api_token)
+    try:
+        check_auth(x_api_token)
+    except VisionAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
     request_id = str(uuid.uuid4())
 
     declared_media_type = (

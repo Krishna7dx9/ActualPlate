@@ -17,6 +17,15 @@ def build_client(monkeypatch):
     return VisionServiceClient()
 
 
+@pytest.mark.parametrize("token", ["", " ", "\t"])
+def test_client_requires_a_nonblank_vision_api_token(monkeypatch, token):
+    monkeypatch.setenv("VISION_INFERENCE_ENDPOINT", "https://vision.example")
+    monkeypatch.setenv("VISION_API_TOKEN", token)
+
+    with pytest.raises(ValueError, match="VISION_API_TOKEN"):
+        VisionServiceClient()
+
+
 def test_detect_sends_original_bytes_as_multipart_with_configured_timeout(monkeypatch):
     client = build_client(monkeypatch)
     image_bytes = b"original-png-content"
@@ -139,7 +148,6 @@ def test_detect_rejects_empty_image_bytes(monkeypatch):
         client.detect(b"", ["pizza"], "image/jpeg")
 
 
-
 def test_detect_rejects_response_missing_foods_collection(monkeypatch):
     client = build_client(monkeypatch)
     response = MagicMock()
@@ -213,6 +221,7 @@ def test_detect_accepts_unavailable_volume_with_null_value(monkeypatch):
 
     assert result["foods"][0]["volume_cm3"] is None
     assert result["foods"][0]["volume_status"] == "unreliable"
+
 
 def test_detect_skips_mask_payload_validation_when_masks_are_preview_only(
     monkeypatch,

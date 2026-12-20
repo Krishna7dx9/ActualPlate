@@ -1,3 +1,4 @@
+import logging
 import os
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -92,6 +93,7 @@ def test_readiness_transitions_from_unavailable_to_ready():
     }
     assert initialize.call_count == 2
 
+
 def test_detect_returns_service_unavailable_when_model_initialization_fails(
     valid_image_bytes,
 ):
@@ -108,3 +110,38 @@ def test_detect_returns_service_unavailable_when_model_initialization_fails(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Vision models are not ready."}
+
+
+def test_detect_authentication_is_independent_of_model_initialization(
+    valid_image_bytes,
+    caplog,
+):
+    supplied_token = "do-not-log-this-sensitive-token"
+    caplog.set_level(logging.DEBUG)
+
+    with patch(
+        "vision_service.modules.food_analysis.router.service.analyze_food_image",
+    ) as analyze_food_image:
+        missing = client.post(
+            "/detect",
+            files={"file": ("test.jpg", valid_image_bytes, "image/jpeg")},
+            data={"labels": "rice"},
+        )
+        invalid = client.post(
+            "/detect",
+            files={"file": ("test.jpg", valid_image_bytes, "image/jpeg")},
+            data={"labels": "rice"},
+            headers={"x-api-token": supplied_token},
+        )
+
+    assert missing.status_code == 401
+    assert missing.json() == {"detail": "Missing API token."}
+    assert invalid.status_code == 401
+    assert invalid.json() == {"detail": "Invalid API token."}
+    analyze_food_image.assert_not_called()
+    assert supplied_token not in missing.text
+    assert supplied_token not in invalid.text
+    assert supplied_token not in caplog.text
+    assert "test-token" not in missing.text
+    assert "test-token" not in invalid.text
+    assert "test-token" not in caplog.text

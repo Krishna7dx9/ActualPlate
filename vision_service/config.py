@@ -1,7 +1,11 @@
 import os
 
 
-VISION_API_TOKEN = os.environ.get("VISION_API_TOKEN")
+VISION_API_TOKEN = os.environ.get("VISION_API_TOKEN", "").strip()
+if not VISION_API_TOKEN:
+    raise RuntimeError(
+        "Required environment variable VISION_API_TOKEN is not configured."
+    )
 
 GROUNDING_DINO_MODEL_ID = os.environ.get(
     "GROUNDING_DINO_MODEL_ID",

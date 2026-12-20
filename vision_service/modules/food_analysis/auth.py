@@ -1,13 +1,20 @@
-from fastapi import HTTPException
+import secrets
 
 from vision_service.config import VISION_API_TOKEN
 
 
-if not VISION_API_TOKEN:
-    raise ValueError("VISION_API_TOKEN environment variable must be set.")
+class VisionAuthenticationError(Exception):
+    """Raised when a request does not provide the configured service token."""
 
 
 def check_auth(provided_token: str | None) -> None:
-    """Require the configured service token for inference requests."""
-    if provided_token != VISION_API_TOKEN:
-        raise HTTPException(status_code=401, detail="Invalid API token.")
+    """Require the configured service token using constant-time comparison."""
+    if provided_token is None or not provided_token.strip():
+        raise VisionAuthenticationError("Missing API token.")
+
+    candidate = provided_token.strip()
+    if not secrets.compare_digest(
+        candidate.encode("utf-8"),
+        VISION_API_TOKEN.encode("utf-8"),
+    ):
+        raise VisionAuthenticationError("Invalid API token.")
