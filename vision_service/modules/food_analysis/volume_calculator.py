@@ -49,7 +49,7 @@ def calculate_food_volume(
         return {
             "volume_cm3": None,
             "volume_status": "unreliable",
-            "volume_error": "Invalid food bounding box",
+            "volume_error": "Insufficient finite depth or invalid bounding box",
         }
     if not np.all(valid_food_mask[mask]):
         return {
