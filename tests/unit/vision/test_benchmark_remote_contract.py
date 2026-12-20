@@ -112,3 +112,58 @@ def test_remote_benchmark_does_not_invent_missing_dataset_focal(
     )
 
     assert not hasattr(predictions, "focal_length_px")
+
+def test_experimental_volume_variant_uses_only_item_dataset_calibration(
+    monkeypatch,
+    tmp_path,
+):
+    from benchmarks.ablation.base import Item
+    from benchmarks.ablation.variants import Predictions, variant_A
+
+    captured = {}
+
+    def fake_estimate_volume_cm3(**kwargs):
+        captured.update(kwargs)
+        return {"volume_cm3": 12.5}
+
+    monkeypatch.setattr(
+        "benchmarks.ablation.variants.estimate_volume_cm3",
+        fake_estimate_volume_cm3,
+    )
+
+    item = Item(
+        id="Bagel/bagel_1",
+        rgb_path=tmp_path / "bagel.png",
+        focal_length_px=750.0,
+        gt_volume_cm3=100.0,
+    )
+    predictions = Predictions(
+        depth_map=np.ones((8, 8), dtype=np.float32),
+        mask=np.ones((8, 8), dtype=bool),
+    )
+
+    assert variant_A(item, predictions) == 12.5
+    assert captured["focal_length_px"] == 750.0
+
+
+def test_experimental_volume_variant_rejects_missing_dataset_calibration(
+    tmp_path,
+):
+    import pytest
+
+    from benchmarks.ablation.base import Item
+    from benchmarks.ablation.variants import Predictions, variant_A
+
+    item = Item(
+        id="Bagel/bagel_1",
+        rgb_path=tmp_path / "bagel.png",
+        focal_length_px=None,
+        gt_volume_cm3=100.0,
+    )
+    predictions = Predictions(
+        depth_map=np.ones((8, 8), dtype=np.float32),
+        mask=np.ones((8, 8), dtype=bool),
+    )
+
+    with pytest.raises(ValueError, match="independently calibrated focal length"):
+        variant_A(item, predictions)
