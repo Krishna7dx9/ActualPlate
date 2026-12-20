@@ -1,63 +1,66 @@
 #!/usr/bin/env bash
 #
-# Bootstrap script for the ActualPlate vision inference service.
-#
-# Runs on a GPU host with a compatible PyTorch/CUDA environment.
-#
-# Usage:
-#     bash bootstrap.sh              start uvicorn only
-#     bash bootstrap.sh --tunnel     start uvicorn + Cloudflare tunnel
-#
-# Environment overrides:
-#     REPO_DIR        default /content/ActualPlate
-#     VISION_PORT     default 8000 (consumed by server.py)
-#
+# Linux GPU-host bootstrap for the ActualPlate Vision Service.
+# VISION_PYTHON can point to an existing Python 3.11 environment.
+# Otherwise vision_service/.venv is created and used for every install/check/run.
 
 set -euo pipefail
 
 REPO_DIR="${REPO_DIR:-/content/ActualPlate}"
-
-TUNNEL="false"
+TUNNEL="${TUNNEL:-false}"
 if [[ "${1:-}" == "--tunnel" ]]; then
     TUNNEL="true"
 fi
+VISION_VENV="${VISION_VENV:-$REPO_DIR/vision_service/.venv}"
+VISION_PYTHON="${VISION_PYTHON:-}"
 
-echo "============================================================"
-echo "ActualPlate inference service — bootstrap"
-echo "============================================================"
-echo "REPO_DIR:       $REPO_DIR"
-echo "TUNNEL:         $TUNNEL"
-echo "============================================================"
-echo
+if [[ -z "$VISION_PYTHON" ]]; then
+    if [[ ! -x "$VISION_VENV/bin/python" ]]; then
+        BASE_PYTHON="$(command -v python3.11 || command -v python3 || true)"
+        if [[ -z "$BASE_PYTHON" ]]; then
+            echo "Python 3.11 is required to create the Vision Service environment." >&2
+            exit 1
+        fi
+        "$BASE_PYTHON" -m venv "$VISION_VENV"
+    fi
+    VISION_PYTHON="$VISION_VENV/bin/python"
+fi
 
-# ------------------------------------------------------------
-# 1. Install the service runtime and pinned MoGe V2 source.
-# ------------------------------------------------------------
+if [[ ! -x "$VISION_PYTHON" ]]; then
+    echo "VISION_PYTHON is not executable: $VISION_PYTHON" >&2
+    exit 1
+fi
 
-echo "[1/3] Installing Vision Service runtime dependencies."
-python -m pip install -r "$REPO_DIR/vision_service/requirements.txt"
-
-echo "[2/3] Building and installing the pinned MoGe V2 runtime package."
-python "$REPO_DIR/scripts/install_moge_v2_runtime.py"
-
-echo "[3/3] Checking dependency consistency and required imports."
-python -m pip check
+"$VISION_PYTHON" -c "import sys; assert (3, 11) <= sys.version_info[:2] < (3, 13), sys.version"
+export VISION_TORCH_INDEX_URL="${VISION_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu126}"
+export SAM2_BUILD_CUDA="${SAM2_BUILD_CUDA:-0}"
+export SAM2_BUILD_ALLOW_ERRORS="${SAM2_BUILD_ALLOW_ERRORS:-0}"
+export VISION_REQUIRE_CUDA="${VISION_REQUIRE_CUDA:-1}"
 export PYTHONPATH="$REPO_DIR:${PYTHONPATH:-}"
-python -m vision_service.dependency_smoke_test
-
-echo
-echo "Vision Service dependency checks passed."
-echo
-
-# ------------------------------------------------------------
-# Launch the service.
-# ------------------------------------------------------------
-
-echo "Starting the Vision Service."
 export REPO_DIR
 export TUNNEL
 
-python -c "
+echo "============================================================"
+echo "ActualPlate Vision Service bootstrap"
+echo "Repository:       $REPO_DIR"
+echo "Python:           $VISION_PYTHON"
+echo "PyTorch index:    $VISION_TORCH_INDEX_URL"
+echo "SAM2 CUDA build:  $SAM2_BUILD_CUDA"
+echo "Require CUDA:     $VISION_REQUIRE_CUDA"
+echo "============================================================"
+
+echo "[1/4] Install pinned Vision Service dependencies."
+"$VISION_PYTHON" -m vision_service.install_dependencies
+
+echo "[2/4] Install pinned MoGe V2 runtime."
+"$VISION_PYTHON" "$REPO_DIR/scripts/install_moge_v2_runtime.py"
+
+echo "[3/4] Verify package consistency, imports and native operations."
+"$VISION_PYTHON" -m pip check
+"$VISION_PYTHON" -m vision_service.dependency_smoke_test
+
+echo "[4/4] Start Vision Service using the same interpreter."
+"$VISION_PYTHON" -c "
 import os, sys, time
 sys.path.insert(0, os.environ['REPO_DIR'])
 from vision_service.server import launch
