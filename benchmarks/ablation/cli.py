@@ -6,7 +6,7 @@ Usage:
     # GT-only variants (D..I). No Colab needed. Runs on laptop.
     python -m benchmarks.ablation.cli --dataset metafood3d --limit 20
 
-    # All variants (A..I). Requires live Colab /detect endpoint.
+    # All variants (A..I). Requires live remote Vision Service /detect endpoint.
     python -m benchmarks.ablation.cli --dataset metafood3d --limit 20 \
         --predictions metafood3d --endpoint https://<tunnel>/detect
 
@@ -18,7 +18,7 @@ Behavior:
     - Prints a summary with per-variant MAPE and ranked error
       contributions.
 
-Predictions (Depth Pro + SAM2 output) are optional. When they
+Predictions (GroundingDINO + SAM2 + MoGe-2 output) are optional. When they
 cannot be produced -- for example, on a laptop without a GPU and
 without a live Colab endpoint -- the harness still runs the
 GT-only variants D..I. Variants A, B, C are skipped in that
@@ -27,7 +27,7 @@ case because they need live predictions.
 Prediction source is chosen with --predictions:
 
     none        (default) skip A, B, C
-    metafood3d  POST each item to Colab /detect
+    metafood3d  POST each item to Vision Service /detect
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def predictions_none(item: Item) -> Predictions:
 def predictions_metafood3d(item: Item) -> Predictions:
     """
     Run Depth Pro and SAM2 on the item's RGB image by POSTing
-    to the Colab /detect endpoint.
+    to the remote Vision Service /detect endpoint.
 
     The endpoint must be provided via the --endpoint CLI arg
     or the VISION_INFERENCE_ENDPOINT env var. It is not needed
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         "--endpoint",
         default=None,
         help=(
-            "Colab /detect endpoint. Only needed when "
+            "remote Vision Service /detect endpoint. Only needed when "
             "--predictions=metafood3d. Can also be set via "
             "VISION_INFERENCE_ENDPOINT."
         ),
