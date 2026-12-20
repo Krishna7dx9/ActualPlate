@@ -28,7 +28,12 @@ from vision_service.modules.food_analysis.inference.stages.detection import (
 from vision_service.modules.food_analysis.inference.stages.segmentation import (
     run_segmentation,
 )
-from vision_service.modules.food_analysis.inference.types import InferenceStageError
+from vision_service.modules.food_analysis.inference.types import (
+    DepthEstimate,
+    DetectionBatch,
+    InferenceStageError,
+    SegmentationBatch,
+)
 from vision_service.modules.food_analysis.serialization import encode_mask_png
 from vision_service.modules.food_analysis.types import FoodDetection, InferenceResult
 from vision_service.modules.food_analysis.visualization import (
@@ -38,7 +43,10 @@ from vision_service.modules.food_analysis.visualization import (
 )
 
 
-def _validate_detection_batch(detections, image_shape: tuple[int, int]) -> None:
+def _validate_detection_batch(
+    detections: DetectionBatch,
+    image_shape: tuple[int, int],
+) -> None:
     """Validate the detection-stage contract before invoking segmentation."""
     if (detections.image_height, detections.image_width) != image_shape:
         raise InferenceStageError(
@@ -74,7 +82,10 @@ def _validate_detection_batch(detections, image_shape: tuple[int, int]) -> None:
             )
 
 
-def _validate_stage_pairing(detections, segmentations) -> None:
+def _validate_stage_pairing(
+    detections: DetectionBatch,
+    segmentations: SegmentationBatch,
+) -> None:
     """Validate mask identity and geometry before invoking depth estimation."""
     if len(detections.detections) != len(segmentations.segmentations):
         raise InferenceStageError(
@@ -111,7 +122,10 @@ def _validate_stage_pairing(detections, segmentations) -> None:
             )
 
 
-def _validate_depth_estimate(depth_estimate, image_shape: tuple[int, int]) -> None:
+def _validate_depth_estimate(
+    depth_estimate: DepthEstimate,
+    image_shape: tuple[int, int],
+) -> None:
     """Validate depth-stage output before calculating per-food statistics."""
     depth_map = depth_estimate.depth_map
     if (
