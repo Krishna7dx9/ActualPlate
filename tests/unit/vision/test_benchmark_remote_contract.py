@@ -14,7 +14,7 @@ def _encode_npz(array: np.ndarray) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def test_remote_benchmark_uses_dataset_focal_and_authenticated_actual_media_type(
+def test_remote_benchmark_authenticates_and_uses_actual_media_type(
     monkeypatch,
     tmp_path,
 ):
@@ -73,7 +73,7 @@ def test_remote_benchmark_uses_dataset_focal_and_authenticated_actual_media_type
     assert not hasattr(predictions, "focal_length_px")
 
 
-def test_remote_benchmark_does_not_invent_missing_dataset_focal(
+def test_remote_benchmark_ignores_focal_values_from_the_api_response(
     monkeypatch,
     tmp_path,
 ):
