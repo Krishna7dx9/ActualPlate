@@ -32,14 +32,14 @@ def mock_inference_result():
         label="burger",
         score=0.95,
         mask_pixels=250000, # 500x500 area
-        depth_m={"min": 1.0, "max": 1.5},
+        depth_m={"min": 1.0, "median": 1.25, "max": 1.5},
         bbox=[10.0, 10.0, 110.0, 110.0], # 100x100 box
     )
     food2 = FoodDetection(
         label="fries",
         score=0.90,
         mask_pixels=250000, 
-        depth_m={"min": 1.2, "max": 1.3},
+        depth_m={"min": 1.2, "median": 1.25, "max": 1.3},
         bbox=[200.0, 200.0, 300.0, 300.0], # 100x100 box
 
     )

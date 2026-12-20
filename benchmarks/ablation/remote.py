@@ -73,8 +73,8 @@ def predictions_from_endpoint(
     response.raise_for_status()
     body = response.json()
 
-    if "error" in body:
-        raise ValueError(f"Vision Service /detect error: {body['error']}")
+    if not isinstance(body, dict):
+        raise ValueError("Vision Service /detect response must be a JSON object.")
     if not isinstance(body.get("depth_map_b64"), str):
         raise KeyError("Response is missing depth_map_b64.")
     depth_map = _decode_npz(body["depth_map_b64"]).astype(np.float32)

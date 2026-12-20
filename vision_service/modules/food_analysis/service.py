@@ -8,10 +8,16 @@ from vision_service.config import VISION_MAX_CONCURRENT_INFERENCES
 from vision_service.modules.food_analysis import serialization, visualization
 from vision_service.modules.food_analysis.contracts import (
     is_positive_finite_number,
+    validate_detect_response,
     validate_inference_result,
 )
 from vision_service.modules.food_analysis.inference.pipeline import detect_and_measure
-from vision_service.modules.food_analysis.types import InferenceResult, ScaleMap
+from vision_service.modules.food_analysis.types import (
+    DetectResponse,
+    DiagnosticDetectResponse,
+    InferenceResult,
+    ScaleMap,
+)
 from vision_service.modules.food_analysis.volume_calculator import calculate_food_volume
 
 
@@ -38,8 +44,8 @@ def build_detection_response(
     parsed_scale_map: ScaleMap,
     include_arrays: bool,
     request_id: str,
-) -> dict:
-    """Build the existing /detect response from a validated inference result."""
+) -> DetectResponse | DiagnosticDetectResponse:
+    """Build and validate the existing /detect response from inference output."""
     validate_inference_result(result)
     foods = []
 
@@ -134,7 +140,8 @@ def build_detection_response(
         else:
             depth_array = serialization.downsample_depth(result.depth_map)
             response["depth_map_b64"] = serialization.encode_npz(depth_array)
-    return response
+
+    return validate_detect_response(response, include_arrays=include_arrays)
 
 
 async def analyze_food_image(
@@ -143,7 +150,7 @@ async def analyze_food_image(
     scale_map: ScaleMap,
     include_arrays: bool,
     request_id: str,
-) -> dict:
+) -> DetectResponse | DiagnosticDetectResponse:
     """Run the application use case while bounding synchronous model execution."""
     async with _get_inference_semaphore():
         inference_result = await run_in_threadpool(

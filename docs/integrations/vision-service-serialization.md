@@ -1,9 +1,12 @@
 # Vision Service serialization contract
 
-This document defines the response formats consumed by the Backend, browser
-client, and offline benchmark tools. The values named fields ending in _b64 are
-bare RFC 4648 Base64 strings encoded as ASCII. They are not data URIs and
-contain no MIME prefix.
+This document defines binary serialization details for normal Backend,
+browser, and offline benchmark responses. The full top-level success schema,
+food-record fields, volume status rules, errors, and request lifecycle are
+defined in the [Vision Service response contract](vision-service-response-contract.md).
+
+Values in fields ending in _b64 are bare RFC 4648 Base64 strings encoded as
+ASCII. They are not data URIs and contain no MIME prefix.
 
 ## Normal application request
 
