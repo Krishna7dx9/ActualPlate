@@ -63,7 +63,7 @@ jobs:
   vision-service-dependency-contract:
     runs-on: ubuntu-latest
     env:
-      # SAM2's pure-Python inference path is sufficient for this import check.
+      VISION_API_TOKEN: "dependency-smoke-test-token"
       SAM2_BUILD_CUDA: "0"
       SAM2_BUILD_ALLOW_ERRORS: "0"
 
