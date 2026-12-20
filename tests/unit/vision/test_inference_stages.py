@@ -603,7 +603,7 @@ def test_configured_gpu_inference_concurrency_limit_is_enforced(monkeypatch):
             foods=[],
             image_width=16,
             image_height=16,
-                depth_unit="meters",
+            depth_unit="meters",
             depth_map=None,
             masks=[],
         )
