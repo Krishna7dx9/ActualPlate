@@ -1,21 +1,7 @@
-"""
-Pure input-modifying functions for the ablation harness.
+"""Pure depth-map and mask perturbations for standalone experiments.
 
-Each function takes a depth map or a mask and returns a new one
-with a single, well-defined perturbation applied. No I/O, no
-state, no randomness.
-
-The perturbations correspond to the "sensitivity" and "residual"
-variants:
-
-    E: no dilation of the mask before fitting the plane
-    F: depth scaled by 0.9
-    G: depth scaled by 1.1
-    H: mask eroded by 10 pixels
-    I: mask eroded by 20 pixels
-
-Variants A through D use the inputs unchanged and do not need
-this module. They are handled in variants.py directly.
+These helpers modify input arrays deterministically. They are not imported by
+production inference or by the selected production volume calculator.
 """
 
 from __future__ import annotations
@@ -28,11 +14,7 @@ def scale_depth(depth_map: np.ndarray, factor: float) -> np.ndarray:
     """
     Return a new depth map with every value multiplied by factor.
 
-    Used for variants F and G: tests how the pipeline's volume
-    output responds to a systematic depth-scale error.
-
-    The pipeline's depth is in meters. Multiplying by 1.1 makes
-    the whole scene appear 10% farther from the camera.
+    Useful for a standalone sensitivity experiment. Depth is in metres.
     """
     return (depth_map.astype(np.float32) * factor).astype(np.float32)
 
@@ -42,8 +24,7 @@ def erode_mask(mask: np.ndarray, iterations: int) -> np.ndarray:
     Return a new binary mask with `iterations` pixels eroded from
     its boundary.
 
-    Used for variants H and I: tests how sensitive volume is to
-    mask-edge over- or under-segmentation.
+    Useful for a standalone mask-boundary sensitivity experiment.
 
     Uses a default 3x3 cross-shaped structure (scipy's default),
     which removes a 1-pixel-thick ring per iteration.
@@ -58,9 +39,7 @@ def dilate_mask(mask: np.ndarray, iterations: int) -> np.ndarray:
     Return a new binary mask with `iterations` pixels added to its
     boundary.
 
-    Not used by the current variants but kept for symmetry and for
-    future sensitivity tests (how does volume respond if the mask
-    is too generous?).
+    Useful for standalone mask-boundary sensitivity experiments.
     """
     from scipy.ndimage import binary_dilation
     if iterations <= 0:
@@ -82,8 +61,7 @@ def restrict_to_depth_range(
     the rest of the food. These are usually plate pixels captured
     by an over-generous SAM2 mask.
 
-    Not used by current variants. Kept as a candidate fix once the
-    ablation tells us mask boundary is the dominant error.
+    Useful for standalone diagnostics of depth outliers inside masks.
     """
     depth_in_mask = depth_map[mask]
     finite = depth_in_mask[np.isfinite(depth_in_mask)]
