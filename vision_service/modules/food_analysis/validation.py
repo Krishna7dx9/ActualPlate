@@ -21,7 +21,6 @@ _ALLOWED_FORM_FIELDS = frozenset(
         "file",
         "labels",
         "include_arrays",
-        "debug",
         "scale_map",
     }
 )
