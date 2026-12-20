@@ -10,7 +10,8 @@ from vision_service.main import app
 
 
 def test_application_registers_health_and_detect_routes():
-    paths = {route.path for route in app.routes}
+    paths = set(app.openapi()["paths"])
+
     assert "/health" in paths
     assert "/detect" in paths
 
