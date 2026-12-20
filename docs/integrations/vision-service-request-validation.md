@@ -1,8 +1,13 @@
 # Vision Service inference request validation
 
-The Vision Service validates each `POST /detect` request before invoking model
-initialization or GPU inference. It accepts one image and the existing
-multipart form contract; it does not rewrite uploaded images.
+The Vision Service exposes API version `2.0.0`. This is a breaking
+contract revision: the unused `focal_px` request field and
+`focal_length_px` response field are removed. The Backend caller in this
+repository was verified not to depend on either field.
+
+The service validates each `POST /detect` request before invoking model
+initialization or GPU inference. It accepts one image and the multipart form
+contract documented below; it does not rewrite uploaded images.
 
 ## Supported image inputs
 
