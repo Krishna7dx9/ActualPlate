@@ -1,0 +1,171 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch import (
+    MODEL_ID,
+    PROVIDER_ID,
+    SYSTEM_PROMPT,
+    build_batch_payload,
+    extract_chat_result,
+    load_annotated_manifest,
+    parse_food_predictions,
+)
+
+
+class GeminiSimpleFood45BatchTests(unittest.TestCase):
+    def test_batch_payload_uses_gemini_flash_and_verified_dataset_url_layout(self):
+        payload = build_batch_payload(
+            [
+                {"file_name": "20230927_102352.jpg"},
+                {"file_name": "20230927_102353.jpg"},
+            ]
+        )
+
+        self.assertEqual(payload["model"], MODEL_ID)
+        self.assertEqual(payload["provider"]["only"], [PROVIDER_ID])
+        self.assertFalse(payload["provider"]["allow_fallbacks"])
+        self.assertEqual(payload["endpoint"], "/v1/chat/completions")
+        self.assertEqual(len(payload["requests"]), 2)
+        request = payload["requests"][0]
+        self.assertEqual(request["custom_id"], "simplefood45-0001-20230927_102352")
+        content = request["body"]["messages"][0]["content"]
+        self.assertEqual(content[0]["text"], SYSTEM_PROMPT)
+        self.assertEqual(
+            content[1]["image_url"]["url"],
+            "https://huggingface.co/datasets/purdueviperlab/"
+            "SimpleFood45/resolve/main/data/20230927_102352.jpg",
+        )
+
+    def test_parser_accepts_original_four_field_contract(self):
+        predictions = parse_food_predictions(
+            '[{"search_query":"bagel","density_g_cm3":0.8,'
+            '"estimated_diameter_cm":10,"estimated_thickness_cm":4}]'
+        )
+
+        self.assertEqual(
+            predictions,
+            [{
+                "search_query": "bagel",
+                "density_g_cm3": 0.8,
+                "estimated_diameter_cm": 10.0,
+                "estimated_thickness_cm": 4.0,
+            }],
+        )
+
+    def test_parser_rejects_invalid_or_missing_required_fields(self):
+        self.assertEqual(parse_food_predictions("not json"), [])
+        self.assertEqual(
+            parse_food_predictions(
+                '[{"search_query":"bagel","density_g_cm3":0}]'
+            ),
+            [],
+        )
+
+    def test_result_parser_preserves_provider_error_and_usage(self):
+        predictions, error, usage = extract_chat_result({
+            "response": {
+                "status_code": 200,
+                "body": {
+                    "choices": [{
+                        "message": {
+                            "content": (
+                                '[{"search_query":"apple","density_g_cm3":1.0,'
+                                '"estimated_diameter_cm":7,"estimated_thickness_cm":6}]'
+                            )
+                        }
+                    }],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+                },
+            }
+        })
+
+        self.assertIsNone(error)
+        self.assertEqual(predictions[0]["search_query"], "apple")
+        self.assertEqual(usage["prompt_tokens"], 100)
+
+    def test_manifest_uses_only_complete_annotations_and_checks_all_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image_root = root / "ordered_dataset"
+            metadata_root = root / "data"
+            image_root.mkdir()
+            metadata_root.mkdir()
+
+            for name in ("annotated.jpg", "unannotated.jpg"):
+                Image.new("RGB", (8, 8)).save(image_root / name)
+
+            metadata_path = metadata_root / "metadata.csv"
+            with metadata_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=[
+                        "file_name", "label", "weight_g", "volume_ml", "energy_kcal"
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "file_name": "annotated.jpg",
+                    "label": "bagel",
+                    "weight_g": "95",
+                    "volume_ml": "290",
+                    "energy_kcal": "250",
+                })
+                writer.writerow({
+                    "file_name": "unannotated.jpg",
+                    "label": "",
+                    "weight_g": "",
+                    "volume_ml": "",
+                    "energy_kcal": "",
+                })
+
+            manifest = load_annotated_manifest(
+                root,
+                expected_total=2,
+                expected_annotated=1,
+            )
+
+            self.assertEqual(len(manifest), 1)
+            self.assertEqual(manifest[0]["file_name"], "annotated.jpg")
+            self.assertEqual(manifest[0]["weight_g"], 95.0)
+            self.assertEqual(manifest[0]["volume_ml"], 290.0)
+
+    def test_manifest_rejects_partial_ground_truth(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "ordered_dataset").mkdir()
+            (root / "data").mkdir()
+            Image.new("RGB", (8, 8)).save(root / "ordered_dataset" / "partial.jpg")
+
+            with (root / "data" / "metadata.csv").open(
+                "w", newline="", encoding="utf-8"
+            ) as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=[
+                        "file_name", "label", "weight_g", "volume_ml", "energy_kcal"
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "file_name": "partial.jpg",
+                    "label": "bagel",
+                    "weight_g": "95",
+                    "volume_ml": "",
+                    "energy_kcal": "",
+                })
+
+            with self.assertRaisesRegex(ValueError, "partial"):
+                load_annotated_manifest(
+                    root,
+                    expected_total=1,
+                    expected_annotated=1,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
