@@ -12,10 +12,12 @@ from benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch import (
     PROVIDER_ID,
     SYSTEM_PROMPT,
     build_batch_payload,
+    build_vision_scale_map,
     collect_batch_results,
     extract_chat_result,
     load_annotated_manifest,
     parse_food_predictions,
+    resolve_dataset_image_path,
 )
 
 
@@ -43,6 +45,31 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
             content[1]["image_url"]["url"],
             "https://huggingface.co/datasets/purdueviperlab/"
             "SimpleFood45/resolve/main/data/20230927_102352.jpg",
+        )
+
+    def test_manifest_image_path_is_portable_and_rejects_path_traversal(self):
+        dataset_root = Path("dataset-copy")
+
+        self.assertEqual(
+            resolve_dataset_image_path(dataset_root, "sample.jpg"),
+            dataset_root / "ordered_dataset" / "sample.jpg",
+        )
+        with self.assertRaisesRegex(ValueError, "filename"):
+            resolve_dataset_image_path(dataset_root, "../outside.jpg")
+
+    def test_vision_scale_map_matches_backend_contract(self):
+        scale_map = build_vision_scale_map([
+            {
+                "search_query": "Bagel",
+                "density_g_cm3": 0.8,
+                "estimated_diameter_cm": 10,
+                "estimated_thickness_cm": 4,
+            }
+        ])
+
+        self.assertEqual(
+            scale_map,
+            {"bagel": {"thickness": 4.0, "diameter": 10.0}},
         )
 
     def test_parser_accepts_original_four_field_contract(self):
