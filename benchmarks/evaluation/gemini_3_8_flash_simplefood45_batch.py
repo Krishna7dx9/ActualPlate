@@ -486,6 +486,8 @@ def collect_batch_results(run_dir: Path) -> int:
         raise ValueError("Run manifest contains missing or duplicate custom IDs.")
     cursor = state.get("collection_cursor")
     collected_this_call = 0
+    transient_retries = 0
+    max_transient_retries = 5
 
     while True:
         params: dict[str, str | int] = {"limit": 500}
@@ -498,23 +500,36 @@ def collect_batch_results(run_dir: Path) -> int:
             params=params,
             timeout=(15, 120),
         )
-        if response.status_code == 409:
-            raise RuntimeError("Batch results are not ready yet; re-run wait, then collect.")
-        if response.status_code == 503 and response.headers.get("Retry-After"):
-            time.sleep(float(response.headers["Retry-After"]))
+        if response.status_code == 409 or response.status_code == 429 or response.status_code >= 500:
+            if transient_retries >= max_transient_retries:
+                raise RuntimeError(
+                    f"OpenRouter results endpoint remained unavailable "
+                    f"({response.status_code}) after {max_transient_retries} retries; "
+                    "re-run collect to resume from the saved cursor."
+                )
+            transient_retries += 1
+            retry_after = response.headers.get("Retry-After")
+            if response.status_code == 409:
+                delay_seconds = min(10 * transient_retries, 60)
+            elif retry_after:
+                try:
+                    delay_seconds = min(max(float(retry_after), 1), 300)
+                except ValueError:
+                    delay_seconds = 5
+            else:
+                delay_seconds = 30 if response.status_code == 429 else 5
+            time.sleep(delay_seconds)
             continue
-        if response.status_code == 429 or response.status_code >= 500:
-            raise RuntimeError(
-                f"Transient OpenRouter result error ({response.status_code}); "
-                "re-run collect to retry from the saved cursor."
-            )
         if not response.ok:
             raise RuntimeError(
                 f"Unable to collect batch results ({response.status_code}): "
                 f"{error_message(response)}"
             )
 
+        transient_retries = 0
         page = response.json()
+        if not isinstance(page, dict):
+            raise ValueError("OpenRouter results page must be a JSON object.")
         rows = page.get("data")
         if not isinstance(rows, list):
             raise ValueError("OpenRouter results page does not contain a data array.")
