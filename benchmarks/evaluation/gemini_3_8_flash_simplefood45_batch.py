@@ -29,7 +29,7 @@ from benchmarks.evaluation.benchmark_simplefood45 import (
 )
 
 
-MODEL_ID = "google/gemini-3.8-flash"
+MODEL_ID = "google/gemini-3.8-flash:batch"
 PROVIDER_ID = "google-vertex"
 BATCH_API_BASE = "https://openrouter.ai/api/v1"
 CHAT_COMPLETIONS_ENDPOINT = "/v1/chat/completions"
