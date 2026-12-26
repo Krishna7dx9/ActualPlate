@@ -180,7 +180,6 @@ def load_annotated_manifest(
         annotated.append(
             {
                 "file_name": image_name,
-                "local_path": str(image_path.resolve()),
                 "label": label,
                 "weight_g": positive_ground_truth(row["weight_g"], "weight_g", image_name),
                 "volume_ml": positive_ground_truth(row["volume_ml"], "volume_ml", image_name),
@@ -200,6 +199,31 @@ def load_annotated_manifest(
 
 def build_image_url(file_name: str, image_url_base: str = IMAGE_URL_BASE) -> str:
     return f"{image_url_base.rstrip('/')}/{quote(file_name, safe='')}"
+
+
+def resolve_dataset_image_path(dataset_root: Path, file_name: str) -> Path:
+    if not file_name or Path(file_name).name != file_name:
+        raise ValueError("Manifest contains an invalid image filename.")
+    return dataset_root / "ordered_dataset" / file_name
+
+
+def build_vision_scale_map(predictions: list[dict]) -> dict:
+    scale_map = {}
+    for food in predictions:
+        if not isinstance(food, dict):
+            raise ValueError("Gemini returned an invalid food record.")
+        label = normalize_food_label(food.get("search_query"))
+        if label is None:
+            raise ValueError("Gemini returned an invalid food label.")
+        scale_map[label.lower()] = {
+            "thickness": optional_positive_finite_number(
+                food.get("estimated_thickness_cm")
+            ),
+            "diameter": optional_positive_finite_number(
+                food.get("estimated_diameter_cm")
+            ),
+        }
+    return scale_map
 
 
 def build_batch_payload(
@@ -772,18 +796,29 @@ def calculate_batch_summary(rows: list[dict], state: dict) -> dict:
     }
 
 
-def replay_predictions(run_dir: Path) -> dict:
+def replay_predictions(
+    run_dir: Path,
+    dataset_root: Path | None = None,
+) -> dict:
     state = read_json(run_dir / "run.json")
     if not state.get("collection_complete"):
         raise ValueError("Collect all batch results before replaying predictions.")
+
+    configured_dataset_root = dataset_root or Path(state["dataset_root"])
+    dataset_root = configured_dataset_root.expanduser()
+    if not dataset_root.is_dir():
+        raise FileNotFoundError(f"Dataset root not found: {dataset_root}")
 
     raw_results = read_json(run_dir / "batch_results.json")
     manifest = read_json(run_dir / "manifest.json")["items"]
     existing_rows = load_evaluation_rows(run_dir / "evaluation.csv")
 
-    # Import lazily: batch preparation/collection does not initialize the
-    # production provider or require Vision Service credentials.
-    from backend.app.modules.food_analysis.service import detect_geometry
+    # Use the Vision Service client directly. Importing the production food
+    # analysis service would also initialize the Gemma/OpenRouter provider,
+    # although this benchmark already has cached Gemini predictions.
+    from backend.app.integrations.vision_service_client import VisionServiceClient
+
+    vision_client = VisionServiceClient()
 
     for index, item in enumerate(manifest, start=1):
         image_name = item["file_name"]
@@ -845,7 +880,7 @@ def replay_predictions(run_dir: Path) -> dict:
             food_labels_match(predicted_labels[0], item["label"])
         )
 
-        local_path = Path(item["local_path"])
+        local_path = resolve_dataset_image_path(dataset_root, item["file_name"])
         try:
             with Image.open(local_path) as image:
                 media_type = Image.MIME.get(image.format)
@@ -854,7 +889,14 @@ def replay_predictions(run_dir: Path) -> dict:
 
             image_bytes = local_path.read_bytes()
             started = time.perf_counter()
-            detections = detect_geometry(image_bytes, predictions, media_type)
+            labels = [food["search_query"].strip() for food in predictions]
+            scale_map = build_vision_scale_map(predictions)
+            detections = vision_client.detect(
+                image_bytes=image_bytes,
+                labels=labels,
+                media_type=media_type,
+                scale_map=scale_map,
+            )
             geometry_latency_ms = round((time.perf_counter() - started) * 1000, 2)
             geometry = detections.get("foods", [])
             predicted_volume, volume_status = calculate_volume(geometry)
@@ -950,6 +992,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Replay cached Gemini predictions through the existing Vision Service.",
     )
     add_run_directory_argument(replay)
+    replay.add_argument(
+        "--dataset-root",
+        type=Path,
+        help="Override the dataset root saved during prepare (useful when replaying "
+        "the run on another machine, such as Kaggle).",
+    )
     return parser
 
 
@@ -1006,7 +1054,7 @@ def main() -> None:
         return
 
     if args.command == "replay":
-        summary = replay_predictions(args.run_dir)
+        summary = replay_predictions(args.run_dir, dataset_root=args.dataset_root)
         print(json.dumps(summary, indent=2))
         print(f"Evaluation CSV: {args.run_dir / 'evaluation.csv'}")
         print(f"Summary JSON: {args.run_dir / 'summary.json'}")
