@@ -274,8 +274,13 @@ def prepare_run(
     output_root: Path,
     run_id: str,
     image_url_base: str,
+    image_limit: int | None = None,
 ) -> Path:
     manifest = load_annotated_manifest(dataset_root)
+    if image_limit is not None:
+        if image_limit <= 0:
+            raise ValueError("image_limit must be greater than zero.")
+        manifest = manifest[:image_limit]
     payload = build_batch_payload(manifest, image_url_base=image_url_base)
 
     # Validate representative images from the start, middle and end before
@@ -878,6 +883,12 @@ def build_parser() -> argparse.ArgumentParser:
         / "gemini_3_8_flash_simplefood45",
     )
     prepare.add_argument("--run-id", default=None)
+    prepare.add_argument(
+        "--limit",
+        type=int,
+        help="Prepare only the first N annotated images for a smoke batch. "
+        "Omit to prepare all 420 images.",
+    )
     prepare.add_argument("--image-url-base", default=IMAGE_URL_BASE)
 
     submit = commands.add_parser("submit", help="Submit a prepared batch to OpenRouter.")
@@ -916,8 +927,10 @@ def main() -> None:
             args.output_root.expanduser(),
             run_id,
             args.image_url_base,
+            image_limit=args.limit,
         )
-        print(f"Prepared {EXPECTED_ANNOTATED_ROWS} Gemini requests.")
+        prepared_count = len(read_json(run_dir / "manifest.json")["items"])
+        print(f"Prepared {prepared_count} Gemini requests.")
         print(f"Run directory: {run_dir}")
         print(f"Payload: {run_dir / 'batch_request.json'}")
         print("No paid inference request was submitted.")
