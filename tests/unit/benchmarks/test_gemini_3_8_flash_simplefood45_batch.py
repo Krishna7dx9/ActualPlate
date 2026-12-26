@@ -1,8 +1,9 @@
 import csv
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -11,6 +12,7 @@ from benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch import (
     PROVIDER_ID,
     SYSTEM_PROMPT,
     build_batch_payload,
+    collect_batch_results,
     extract_chat_result,
     load_annotated_manifest,
     parse_food_predictions,
@@ -26,6 +28,8 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
             ]
         )
 
+        self.assertEqual(MODEL_ID, "google/gemini-3.8-flash")
+        self.assertNotIn(":batch", payload["model"])
         self.assertEqual(payload["model"], MODEL_ID)
         self.assertEqual(payload["provider"]["only"], [PROVIDER_ID])
         self.assertFalse(payload["provider"]["allow_fallbacks"])
@@ -133,6 +137,93 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
             self.assertEqual(manifest[0]["file_name"], "annotated.jpg")
             self.assertEqual(manifest[0]["weight_g"], 95.0)
             self.assertEqual(manifest[0]["volume_ml"], 290.0)
+
+    def test_collection_records_missing_result_count(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run_dir = Path(temporary)
+            (run_dir / "run.json").write_text(
+                json.dumps({
+                    "batch_id": "batch-smoke",
+                    "status": "completed",
+                    "collection_cursor": None,
+                    "collection_complete": False,
+                }),
+                encoding="utf-8",
+            )
+            (run_dir / "manifest.json").write_text(
+                json.dumps({
+                    "items": [
+                        {"custom_id": "image-1"},
+                        {"custom_id": "image-2"},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+
+            response = Mock()
+            response.status_code = 200
+            response.ok = True
+            response.json.return_value = {
+                "data": [{"custom_id": "image-1", "response": {"status_code": 200}}],
+                "has_more": False,
+                "next_cursor": None,
+            }
+
+            with (
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.api_headers",
+                    return_value={},
+                ),
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.requests.get",
+                    return_value=response,
+                ),
+            ):
+                collect_batch_results(run_dir)
+
+            state = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            self.assertTrue(state["collection_complete"])
+            self.assertEqual(state["collected_result_count"], 1)
+            self.assertEqual(state["missing_result_count"], 1)
+
+    def test_collection_rejects_unknown_custom_id(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run_dir = Path(temporary)
+            (run_dir / "run.json").write_text(
+                json.dumps({
+                    "batch_id": "batch-smoke",
+                    "status": "completed",
+                    "collection_cursor": None,
+                    "collection_complete": False,
+                }),
+                encoding="utf-8",
+            )
+            (run_dir / "manifest.json").write_text(
+                json.dumps({"items": [{"custom_id": "expected-image"}]}),
+                encoding="utf-8",
+            )
+
+            response = Mock()
+            response.status_code = 200
+            response.ok = True
+            response.json.return_value = {
+                "data": [{"custom_id": "unexpected-image"}],
+                "has_more": False,
+                "next_cursor": None,
+            }
+
+            with (
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.api_headers",
+                    return_value={},
+                ),
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.requests.get",
+                    return_value=response,
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "unknown custom_id"):
+                    collect_batch_results(run_dir)
 
     def test_manifest_rejects_partial_ground_truth(self):
         with tempfile.TemporaryDirectory() as temporary:
