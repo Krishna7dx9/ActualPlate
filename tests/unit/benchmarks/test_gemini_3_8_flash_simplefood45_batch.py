@@ -186,6 +186,54 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
             self.assertEqual(state["collected_result_count"], 1)
             self.assertEqual(state["missing_result_count"], 1)
 
+    def test_collection_retries_results_while_batch_is_settling(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run_dir = Path(temporary)
+            (run_dir / "run.json").write_text(
+                json.dumps({
+                    "batch_id": "batch-smoke",
+                    "status": "completed",
+                    "collection_cursor": None,
+                    "collection_complete": False,
+                }),
+                encoding="utf-8",
+            )
+            (run_dir / "manifest.json").write_text(
+                json.dumps({"items": [{"custom_id": "image-1"}]}),
+                encoding="utf-8",
+            )
+
+            settling_response = Mock()
+            settling_response.status_code = 409
+            settling_response.headers = {}
+
+            completed_response = Mock()
+            completed_response.status_code = 200
+            completed_response.ok = True
+            completed_response.json.return_value = {
+                "data": [{"custom_id": "image-1", "response": {"status_code": 200}}],
+                "has_more": False,
+                "next_cursor": None,
+            }
+
+            with (
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.api_headers",
+                    return_value={},
+                ),
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.requests.get",
+                    side_effect=[settling_response, completed_response],
+                ) as get_results,
+                patch("benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.time.sleep"),
+            ):
+                collect_batch_results(run_dir)
+
+            self.assertEqual(get_results.call_count, 2)
+            state = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            self.assertTrue(state["collection_complete"])
+            self.assertEqual(state["missing_result_count"], 0)
+
     def test_collection_rejects_unknown_custom_id(self):
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary)
