@@ -35,8 +35,8 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
         self.assertEqual(MODEL_ID, "google/gemini-3.8-flash")
         self.assertNotIn(":batch", payload["model"])
         self.assertEqual(payload["model"], MODEL_ID)
-        self.assertEqual(payload["provider"]["only"], [PROVIDER_ID])
-        self.assertFalse(payload["provider"]["allow_fallbacks"])
+        self.assertEqual(payload["provider"], {"only": [PROVIDER_ID]})
+        self.assertNotIn("allow_fallbacks", payload["provider"])
         self.assertEqual(payload["endpoint"], "/v1/chat/completions")
         self.assertEqual(len(payload["requests"]), 2)
         request = payload["requests"][0]
