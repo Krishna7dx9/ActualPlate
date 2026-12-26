@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import requests
 from PIL import Image
 
 from benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch import (
@@ -18,6 +19,7 @@ from benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch import (
     load_annotated_manifest,
     parse_food_predictions,
     resolve_dataset_image_path,
+    submit_batch,
 )
 
 
@@ -164,6 +166,39 @@ class GeminiSimpleFood45BatchTests(unittest.TestCase):
             self.assertEqual(manifest[0]["file_name"], "annotated.jpg")
             self.assertEqual(manifest[0]["weight_g"], 95.0)
             self.assertEqual(manifest[0]["volume_ml"], 290.0)
+
+    def test_ambiguous_submission_failure_locks_run_against_duplicate_submit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run_dir = Path(temporary)
+            (run_dir / "run.json").write_text(
+                json.dumps({"status": "prepared", "batch_id": None}),
+                encoding="utf-8",
+            )
+            (run_dir / "batch_request.json").write_text(
+                json.dumps({"model": MODEL_ID, "requests": []}),
+                encoding="utf-8",
+            )
+
+            with (
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.api_headers",
+                    return_value={},
+                ),
+                patch(
+                    "benchmarks.evaluation.gemini_3_8_flash_simplefood45_batch.requests.post",
+                    side_effect=requests.Timeout("response lost"),
+                ) as submit_request,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "outcome is unknown"):
+                    submit_batch(run_dir)
+
+                state = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+                self.assertEqual(state["status"], "submission_unknown")
+
+                with self.assertRaisesRegex(ValueError, "Only a prepared run"):
+                    submit_batch(run_dir)
+
+            self.assertEqual(submit_request.call_count, 1)
 
     def test_collection_records_missing_result_count(self):
         with tempfile.TemporaryDirectory() as temporary:
