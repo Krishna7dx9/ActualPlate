@@ -29,7 +29,7 @@ from benchmarks.evaluation.benchmark_simplefood45 import (
 )
 
 
-MODEL_ID = "google/gemini-3.8-flash:batch"
+MODEL_ID = "google/gemini-3.8-flash"
 PROVIDER_ID = "google-vertex"
 BATCH_API_BASE = "https://openrouter.ai/api/v1"
 CHAT_COMPLETIONS_ENDPOINT = "/v1/chat/completions"
@@ -474,6 +474,16 @@ def collect_batch_results(run_dir: Path) -> int:
 
     results_path = run_dir / "batch_results.json"
     existing = read_json(results_path) if results_path.exists() else {}
+    manifest = read_json(run_dir / "manifest.json").get("items")
+    if not isinstance(manifest, list):
+        raise ValueError("Run manifest does not contain an items array.")
+    expected_custom_ids = {
+        item.get("custom_id")
+        for item in manifest
+        if isinstance(item, dict) and isinstance(item.get("custom_id"), str)
+    }
+    if len(expected_custom_ids) != len(manifest):
+        raise ValueError("Run manifest contains missing or duplicate custom IDs.")
     cursor = state.get("collection_cursor")
     collected_this_call = 0
 
@@ -513,6 +523,10 @@ def collect_batch_results(run_dir: Path) -> int:
             custom_id = result.get("custom_id") if isinstance(result, dict) else None
             if not isinstance(custom_id, str) or not custom_id:
                 raise ValueError("OpenRouter returned a result without custom_id.")
+            if custom_id not in expected_custom_ids:
+                raise ValueError(
+                    f"OpenRouter returned an unknown custom_id: {custom_id}"
+                )
             existing[custom_id] = result
             collected_this_call += 1
 
@@ -522,10 +536,15 @@ def collect_batch_results(run_dir: Path) -> int:
         state["collection_cursor"] = next_cursor if has_more else None
         state["collection_complete"] = not has_more
         state["collected_result_count"] = len(existing)
+        state["missing_result_count"] = len(expected_custom_ids - set(existing))
         state["last_collection_at"] = utc_now()
         write_json(run_dir / "run.json", state)
 
-        if not has_more or not next_cursor:
+        if has_more and not next_cursor:
+            raise ValueError(
+                "OpenRouter indicated more results but did not return next_cursor."
+            )
+        if not has_more:
             break
         cursor = next_cursor
 
@@ -727,6 +746,12 @@ def calculate_batch_summary(rows: list[dict], state: dict) -> dict:
         "batch_wall_clock_seconds": round(batch_duration, 2)
         if batch_duration is not None else None,
         "request_counts": state.get("request_counts"),
+        "batch_result_count": state.get("collected_result_count"),
+        "missing_batch_result_count": state.get("missing_result_count"),
+        "gemini_failed_count": sum(row["gemini_status"] == "failed" for row in rows),
+        "gemini_missing_result_count": sum(
+            row["gemini_status"] == "missing_result" for row in rows
+        ),
         "prompt_sha256": state.get("prompt_sha256"),
         "dataset_metadata_sha256": state.get("dataset_metadata_sha256"),
     }
