@@ -388,6 +388,7 @@ def submit_batch(run_dir: Path) -> dict:
         raise ValueError("Only a prepared run can be submitted.")
 
     payload = read_json(run_dir / "batch_request.json")
+    headers = api_headers()
 
     # Persist an attempt before making the paid request. If the client process
     # loses the response after OpenRouter accepts the batch, a rerun must not
@@ -403,7 +404,7 @@ def submit_batch(run_dir: Path) -> dict:
     try:
         response = requests.post(
             f"{BATCH_API_BASE}/batches",
-            headers=api_headers(),
+            headers=headers,
             json=payload,
             timeout=(15, 120),
         )
