@@ -388,22 +388,92 @@ def submit_batch(run_dir: Path) -> dict:
         raise ValueError("Only a prepared run can be submitted.")
 
     payload = read_json(run_dir / "batch_request.json")
-    response = requests.post(
-        f"{BATCH_API_BASE}/batches",
-        headers=api_headers(),
-        json=payload,
-        timeout=(15, 120),
+
+    # Persist an attempt before making the paid request. If the client process
+    # loses the response after OpenRouter accepts the batch, a rerun must not
+    # silently submit a second copy.
+    state.update(
+        {
+            "status": "submitting",
+            "submission_attempted_at": utc_now(),
+        }
     )
-    if response.status_code != 202:
+    write_json(run_dir / "run.json", state)
+
+    try:
+        response = requests.post(
+            f"{BATCH_API_BASE}/batches",
+            headers=api_headers(),
+            json=payload,
+            timeout=(15, 120),
+        )
+    except requests.RequestException as exc:
+        state.update(
+            {
+                "status": "submission_unknown",
+                "submission_error": type(exc).__name__,
+                "submission_error_at": utc_now(),
+            }
+        )
+        write_json(run_dir / "run.json", state)
         raise RuntimeError(
-            f"OpenRouter batch submission failed ({response.status_code}): "
-            f"{error_message(response)}"
+            "Batch submission outcome is unknown. Check OpenRouter before "
+            "creating a new run; this run is locked against duplicate submission."
+        ) from exc
+
+    if response.status_code != 202:
+        if response.status_code >= 500:
+            state.update(
+                {
+                    "status": "submission_unknown",
+                    "submission_error": f"HTTP {response.status_code}",
+                    "submission_error_at": utc_now(),
+                }
+            )
+        else:
+            state.update(
+                {
+                    "status": "submission_rejected",
+                    "submission_error": f"HTTP {response.status_code}: {error_message(response)}",
+                    "submission_error_at": utc_now(),
+                }
+            )
+        write_json(run_dir / "run.json", state)
+        raise RuntimeError(
+            f"OpenRouter batch submission did not return HTTP 202 "
+            f"({response.status_code}): {error_message(response)}"
         )
 
-    batch = response.json()
-    batch_id = batch.get("id")
+    try:
+        batch = response.json()
+    except ValueError as exc:
+        state.update(
+            {
+                "status": "submission_unknown",
+                "submission_error": "Accepted response was not valid JSON",
+                "submission_error_at": utc_now(),
+            }
+        )
+        write_json(run_dir / "run.json", state)
+        raise RuntimeError(
+            "OpenRouter returned HTTP 202 without readable batch metadata. "
+            "Check OpenRouter before creating a new run."
+        ) from exc
+
+    batch_id = batch.get("id") if isinstance(batch, dict) else None
     if not isinstance(batch_id, str) or not batch_id:
-        raise RuntimeError("OpenRouter accepted the request without returning a batch ID.")
+        state.update(
+            {
+                "status": "submission_unknown",
+                "submission_error": "Accepted response did not contain a batch ID",
+                "submission_error_at": utc_now(),
+            }
+        )
+        write_json(run_dir / "run.json", state)
+        raise RuntimeError(
+            "OpenRouter accepted the request without returning a usable batch ID. "
+            "Check OpenRouter before creating a new run."
+        )
 
     state.update(
         {
