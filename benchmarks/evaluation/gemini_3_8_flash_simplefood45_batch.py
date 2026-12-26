@@ -262,7 +262,6 @@ def build_batch_payload(
         "model": MODEL_ID,
         "provider": {
             "only": [PROVIDER_ID],
-            "allow_fallbacks": False,
         },
         "completion_window": "24h",
         "requests": requests_payload,
